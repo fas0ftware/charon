@@ -37,3 +37,48 @@ ol.log { list-style: none; padding: 0; margin: 0; font: 13px ui-monospace, monos
 ol.log li { padding: 3px 0; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }   /* the button rules above must not undo the hidden attribute */
 .qrbox > div { flex: 1 1 16rem; min-width: 0; }
+
+/* ==== Cyber look (2026-12): night background, faint grid, drifting scan line, neon corner brackets,
+   monospace headings, sharp corners. Always dark; this block comes last so it wins. ==== */
+:root {
+  --bg: #04080d;
+  --panel: #0a121b;
+  --text: #dcecf7;
+  --muted: #8aa1b4;
+  --line: #1a2b3c;
+  --accent: #5fe1ec;
+  --ok: #4cc27a;
+  --bad: #ff6b6b;
+  --cy-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { background: radial-gradient(ellipse 80% 50% at 50% -8%, color-mix(in srgb, var(--accent) 12%, #04080d) 0%, #04080d 62%) fixed, #04080d; color: #dcecf7; }
+body { min-height: 100vh; }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 5%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px; mask-image: radial-gradient(ellipse at 50% 0%, #000 30%, transparent 85%); }
+body::after { content: ""; position: fixed; left: 0; right: 0; top: -3px; height: 2px; pointer-events: none; z-index: 50;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 45%, transparent), transparent); animation: cy-scan 10s linear infinite; }
+@keyframes cy-scan { to { transform: translateY(100vh); } }
+body > * { position: relative; z-index: 1; }
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+main > h1 { background: color-mix(in srgb, #0a121b 82%, transparent) !important; backdrop-filter: blur(10px);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, #1a2b3c) !important; box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 18%, transparent); }
+h1 { font-family: var(--cy-mono); letter-spacing: .22em; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 16px color-mix(in srgb, var(--accent) 45%, transparent); }
+h2, h3 { font-family: var(--cy-mono); letter-spacing: .16em; text-transform: uppercase; font-size: .82rem; color: var(--accent); }
+ul.files li, .drop, .qrbox { border-radius: 4px !important; border: 1px solid #1a2b3c !important;
+  background-color: color-mix(in srgb, #0a121b 88%, transparent) !important;
+  background-image: linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent)), linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, transparent), transparent 40%) !important;
+  background-repeat: no-repeat !important;
+  background-size: 12px 2px, 2px 12px, 12px 2px, 2px 12px, 12px 2px, 2px 12px, 12px 2px, 2px 12px, 100% 100% !important;
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%, 0 0 !important;
+  box-shadow: 0 10px 40px rgb(0 0 0 / .35); animation: cy-in .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes cy-in { from { opacity: 0; transform: translateY(10px); } }
+.btn, button { border-radius: 3px !important; font-family: var(--cy-mono); letter-spacing: .08em; text-transform: uppercase; font-size: .8rem;
+  transition: border-color .15s, box-shadow .15s, color .15s; }
+.btn:hover, button:hover { box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 35%, transparent); }
+input, select, textarea { border-radius: 3px !important; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); outline: none; }
+@media (prefers-reduced-motion: reduce) { body::after { display: none; } ul.files li, .drop, .qrbox { animation: none; } }
+/* ==== end of the cyber look ==== */
