@@ -204,6 +204,22 @@ fn download(i: Option<usize>, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr
         }
         return result;
     }
+    if let Some(folder) = &f.folder {
+        let result = (|| -> io::Result<()> {
+            let disposition = format!("attachment; filename=\"{}\"; filename*=UTF-8''{}", share::ascii_name(&f.name), share::rfc5987(&f.name));
+            let w = r.get_mut();
+            http::write_head(w, 200, "OK", &[("Content-Type", "application/zip".into()), ("Content-Disposition", disposition)], f.size)?;
+            let mut out = io::BufWriter::with_capacity(CHUNK, &mut *w);
+            folder.write_to(&mut out)?;
+            out.flush()
+        })();
+        lock(share).end_download(i, result.is_ok());
+        match &result {
+            Ok(()) => log(&format!("{} downloaded {} ({}, {} file(s))", peer.ip(), f.name, human(f.size), folder.files())),
+            Err(e) => log(&format!("{}: download of {} stopped ({e}); it can be tried again", peer.ip(), f.name)),
+        }
+        return result;
+    }
     let result = (|| -> io::Result<()> {
         let mut file = std::fs::File::open(&f.path)?;
         let size = file.metadata()?.len();

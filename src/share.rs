@@ -19,6 +19,8 @@ pub struct SharedFile {
     pub finished: u32,
     /// A note shared with --text: kept in memory only, never written to disk.
     pub text: Option<std::sync::Arc<String>>,
+    /// A folder sent as one `.zip`, built while it downloads.
+    pub folder: Option<std::sync::Arc<crate::zip::Folder>>,
 }
 
 pub const MAX_TEXT: usize = 64 * 1024;
@@ -134,11 +136,19 @@ impl Share {
         let mut files = vec![];
         for p in paths {
             let meta = fs::metadata(p)?;
-            if !meta.is_file() {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a file", p.display())));
+            let raw = p.canonicalize().ok().and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+            if meta.is_dir() {
+                let folder = crate::zip::Folder::scan(p)?;
+                let name = format!("{}.zip", safe_name(&raw));
+                files.push(SharedFile { path: p.clone(), name, size: folder.len(), started: 0, finished: 0, text: None,
+                                        folder: Some(std::sync::Arc::new(folder)) });
+                continue;
             }
-            let name = safe_name(&p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-            files.push(SharedFile { path: p.clone(), name, size: meta.len(), started: 0, finished: 0, text: None });
+            if !meta.is_file() {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a file or a folder", p.display())));
+            }
+            let name = safe_name(&raw);
+            files.push(SharedFile { path: p.clone(), name, size: meta.len(), started: 0, finished: 0, text: None, folder: None });
         }
         Ok(Share::with(Mode::Send(files), minutes, max_downloads))
     }
@@ -151,7 +161,7 @@ impl Share {
         let mut share = Share::send(paths, minutes, max_downloads)?;
         if let Mode::Send(files) = &mut share.mode {
             let note = SharedFile { path: PathBuf::new(), name: "Note".into(), size: text.len() as u64, started: 0, finished: 0,
-                                    text: Some(std::sync::Arc::new(text)) };
+                                    text: Some(std::sync::Arc::new(text)), folder: None };
             files.insert(0, note);
         }
         Ok(share)
@@ -298,6 +308,11 @@ mod tests {
         assert!(r.check_done(Instant::now()) && r.closed.unwrap().contains("guessing"));
         let mut e = Share::receive(d.path().into(), 1, 10, 0);
         assert!(e.check_done(Instant::now() + Duration::from_secs(61)));
-        assert!(Share::send(&[d.path().into()], 1, 1).is_err(), "a directory is refused");
+        assert!(Share::send(&[d.path().join("missing")], 1, 1).is_err());
+        let z = Share::send(&[d.path().into()], 1, 1).unwrap();
+        match &z.mode {
+            Mode::Send(f) => assert!(f[0].folder.is_some() && f[0].name.ends_with(".zip")),
+            _ => unreachable!(),
+        }
     }
 }

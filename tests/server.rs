@@ -162,3 +162,31 @@ fn a_note_is_shown_once_and_never_in_the_page() {
     assert!(Share::send_text(String::new(), &[], 5, 1).is_err());
     assert!(Share::send_text("x".repeat(charon::share::MAX_TEXT + 1), &[], 5, 1).is_err());
 }
+
+#[test]
+fn a_folder_downloads_as_one_zip() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("Tatil fotoğrafları");
+    std::fs::create_dir_all(root.join("gün 2")).unwrap();
+    std::fs::write(root.join("deniz.jpg"), vec![42u8; 300_000]).unwrap();
+    std::fs::write(root.join("gün 2/not.txt"), "kumsal").unwrap();
+    let (port, token, _stop, h, lines) = start(Share::send(&[root], 5, 1).unwrap(), None);
+    let (_, _, page) = get(port, &format!("/{token}/"));
+    assert!(String::from_utf8(page).unwrap().contains("Tatil fotoğrafları.zip"));
+    let (st, head, body) = get(port, &format!("/{token}/f/0"));
+    assert_eq!(st, 200);
+    assert!(head.contains("Content-Type: application/zip"));
+    assert!(head.contains(&format!("Content-Length: {}", body.len())), "the exact size is announced: {head}");
+    assert_eq!(&body[..4], b"PK\x03\x04");
+    assert_eq!(h.join().unwrap(), "everything was downloaded");
+    assert!(lines.lock().unwrap()[0].contains("2 file(s)"));
+
+    // Read it back with an independent zip reader when one is around.
+    let zip = d.path().join("got.zip");
+    std::fs::write(&zip, &body).unwrap();
+    let check = "import sys,zipfile\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\n\
+                 assert z.read('Tatil fotoğrafları/gün 2/not.txt')==b'kumsal'\nassert len(z.read('Tatil fotoğrafları/deniz.jpg'))==300000\n";
+    if let Ok(out) = std::process::Command::new("python3").args(["-I", "-c", check]).arg(&zip).output() {
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+}

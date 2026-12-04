@@ -15,7 +15,7 @@ use crate::{tls, VERSION};
 const HELP: &str = "charon: send files between devices on your own network. No cloud, no account.
 
 usage:
-  charon send FILE... [--minutes 10] [--downloads 1]
+  charon send FILE|FOLDER... [--minutes 10] [--downloads 1]
   charon send --text TEXT | --text -   [FILE...]
   charon receive [DIR] [--minutes 10] [--max-size 2G] [--uploads N]
   charon app [--port N]          a window on this machine: pick files, write a note, share with a QR code
@@ -23,6 +23,7 @@ usage:
   common: [--port 8765] [--http] [--bind ADDRESS]
 
   send         share files; the link works --downloads times per file, for --minutes, then Charon exits
+               a folder goes as one .zip, built while it downloads (nothing written to disk; under 4 GB)
                --text shares a note shown once on the page (- reads it from standard input,
                so a password does not end up in your shell history)
   receive      open a page where a phone or another computer can send files here
@@ -234,6 +235,12 @@ pub fn run(argv: &[String]) -> i32 {
                 (_, n) => format!("a note and {n} file(s), {}", human(total)),
             };
             println!("Sharing {what} for {} min; each can be opened {} time(s).", a.minutes, a.downloads);
+            for f in files.iter() {
+                if let Some(z) = &f.folder {
+                    let skipped = if z.skipped > 0 { format!("; {} link(s) or special file(s) left out", z.skipped) } else { String::new() };
+                    println!("  {} holds {} file(s){skipped}", f.name, z.files());
+                }
+            }
         }
         share::Mode::Receive { dir, max_size, .. } => {
             println!("Receiving into {} (up to {} per file) for {} min.", dir.display(), human(*max_size), a.minutes);

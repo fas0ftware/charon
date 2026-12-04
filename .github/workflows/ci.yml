@@ -28,6 +28,16 @@ jobs:
           cmp /tmp/note.txt /tmp/got.txt
           wait
           grep -q "everything was downloaded" /tmp/out.txt
+      - name: A folder as one zip, checked with unzip
+        run: |
+          mkdir -p "/tmp/Ödev/alt" && echo hi > "/tmp/Ödev/a.txt" && head -c 300000 /dev/urandom > "/tmp/Ödev/alt/b.bin"
+          XDG_DATA_HOME=/tmp/charon-data ./target/debug/charon send "/tmp/Ödev" --bind 127.0.0.1 --port 8767 --minutes 1 > /tmp/zout.txt &
+          sleep 2
+          url=$(grep -o 'https://[^ ]*' /tmp/zout.txt | head -1)
+          curl -sk "${url}f/0" -o /tmp/got.zip
+          wait
+          unzip -t /tmp/got.zip
+          mkdir /tmp/x && cd /tmp/x && unzip -q /tmp/got.zip && cmp "Ödev/alt/b.bin" "/tmp/Ödev/alt/b.bin"
 
   audit:
     runs-on: ubuntu-latest

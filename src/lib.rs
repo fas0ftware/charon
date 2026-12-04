@@ -6,5 +6,6 @@ pub mod http;
 pub mod server;
 pub mod share;
 pub mod tls;
+pub mod zip;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

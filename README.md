@@ -1,6 +1,6 @@
 # Charon
 
-![Version](https://img.shields.io/badge/version-0.3.0-blue)
+![Version](https://img.shields.io/badge/version-0.4.0-blue)
 ![Rust](https://img.shields.io/badge/rust-1.75%2B-orange)
 ![TLS](https://img.shields.io/badge/TLS-rustls%200.23-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -22,6 +22,14 @@ https://192.168.1.10:8765/811f14d1752cf611e677bea6169cc59f/
 19:52:10 UTC  192.168.1.23 downloaded Tatil fotoğrafları.zip (3.0 KB)
 19:52:14 UTC  192.168.1.23 downloaded rapor-2026.pdf (480.0 KB)
 Done: everything was downloaded.
+```
+
+A folder goes as one `.zip`, built on the fly (nothing is written to disk):
+
+```
+$ charon send "Ödev klasörü"
+Sharing 1 file(s), 500.5 KB for 10 min; each can be opened 1 time(s).
+  Ödev klasörü.zip holds 2 file(s); 1 link(s) or special file(s) left out
 ```
 
 | Phone, downloading (`charon send`) | Phone, sending to the laptop (`charon receive`) |
@@ -131,11 +139,14 @@ body, and 30 wrong links. CI also shares a file over TLS with `curl` and runs
 ## Roadmap
 
 - ~~`charon send --text`~~: done in 0.2.
-- A folder as one `.zip`, streamed.
+- ~~A folder as one `.zip`, streamed~~: done in 0.4.
+- Folders of 4 GB or more (ZIP64).
+- Picking a folder in `charon app`.
 - Local time in the log (now UTC, to stay free of a time-zone database).
 
 ## Changelog
 
+- **0.4.0** – `charon send FOLDER`: a folder goes as one `.zip`, built while it downloads. Nothing is written to disk; entries are stored, not compressed, so the exact size is known up front and the browser shows real progress. Names stay UTF-8 (Turkish letters intact), symlinks are never followed (left out and counted), a file that shrinks mid-download fails the download instead of giving a broken archive. Limit: under 4 GB and 65 535 entries.
 - **0.3.0** – `charon app`: a window to pick files, write a note and share with the QR code on screen, live progress, stop button. Also a CSS fix: the `hidden` attribute was overridden by the button style.
 - **0.2.0** – `charon send --text TEXT` (or `--text -` from standard input): a note shown once behind a *Show* button, never written to disk and never part of the page itself; can go next to files. PEM files are read with rustls-pki-types (rustls-pemfile is unmaintained).
 - **0.1.0** – One-time, expiring TLS links for files with a QR code; an upload page the other way round.
