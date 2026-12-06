@@ -129,10 +129,9 @@ fn downloads_dir() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Downloads").join("Charon")
 }
 
-fn now_hm() -> String {
+fn now_hm(zone: &crate::tz::Zone) -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    // UTC: reading the local time zone would need a time-zone database or libc.
-    format!("{:02}:{:02}:{:02} UTC", secs % 86400 / 3600, secs % 3600 / 60, secs % 60)
+    zone.clock(secs as i64)
 }
 
 pub fn run(argv: &[String]) -> i32 {
@@ -251,7 +250,8 @@ pub fn run(argv: &[String]) -> i32 {
         println!("The browser will warn once about the self-signed certificate: compare its SHA-256 with the one above.");
     }
     println!("Anyone with this link can use it until it ends; Ctrl+C stops sharing.\n");
-    let log: Log = Arc::new(|line: &str| println!("{}  {line}", now_hm()));
+    let zone = crate::tz::Zone::local();
+    let log: Log = Arc::new(move |line: &str| println!("{}  {line}", now_hm(&zone)));
     let server = Server { share: Arc::new(Mutex::new(share)), tls: tls_cfg, log, stop: Arc::new(AtomicBool::new(false)) };
     match server.run(listener) {
         Ok(reason) => {
