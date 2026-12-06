@@ -1,6 +1,6 @@
 # Charon
 
-![Version](https://img.shields.io/badge/version-0.4.0-blue)
+![Version](https://img.shields.io/badge/version-0.5.0-blue)
 ![Rust](https://img.shields.io/badge/rust-1.75%2B-orange)
 ![TLS](https://img.shields.io/badge/TLS-rustls%200.23-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -19,8 +19,8 @@ Sharing 2 file(s), 483.0 KB, for 10 min; each can be downloaded 1 time(s).
   (QR code)
 https://192.168.1.10:8765/811f14d1752cf611e677bea6169cc59f/
 
-19:52:10 UTC  192.168.1.23 downloaded Tatil fotoğrafları.zip (3.0 KB)
-19:52:14 UTC  192.168.1.23 downloaded rapor-2026.pdf (480.0 KB)
+22:52:10 +03  192.168.1.23 downloaded Tatil fotoğrafları.zip (3.0 KB)
+22:52:14 +03  192.168.1.23 downloaded rapor-2026.pdf (480.0 KB)
 Done: everything was downloaded.
 ```
 
@@ -142,10 +142,11 @@ body, and 30 wrong links. CI also shares a file over TLS with `curl` and runs
 - ~~A folder as one `.zip`, streamed~~: done in 0.4.
 - Folders of 4 GB or more (ZIP64).
 - Picking a folder in `charon app`.
-- Local time in the log (now UTC, to stay free of a time-zone database).
+- ~~Local time in the log~~: done in 0.5, read from the system's own zone file.
 
 ## Changelog
 
+- **0.5.0** – The log shows local time (`22:52:10 +03`, summer time included). Charon reads the system's zone file (`$TZ` or `/etc/localtime`) itself: no time-zone crate, no libc call; if the file cannot be read it stays UTC.
 - **0.4.0** – `charon send FOLDER`: a folder goes as one `.zip`, built while it downloads. Nothing is written to disk; entries are stored, not compressed, so the exact size is known up front and the browser shows real progress. Names stay UTF-8 (Turkish letters intact), symlinks are never followed (left out and counted), a file that shrinks mid-download fails the download instead of giving a broken archive. Limit: under 4 GB and 65 535 entries.
 - **0.3.0** – `charon app`: a window to pick files, write a note and share with the QR code on screen, live progress, stop button. Also a CSS fix: the `hidden` attribute was overridden by the button style.
 - **0.2.0** – `charon send --text TEXT` (or `--text -` from standard input): a note shown once behind a *Show* button, never written to disk and never part of the page itself; can go next to files. PEM files are read with rustls-pki-types (rustls-pemfile is unmaintained).
