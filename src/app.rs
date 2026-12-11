@@ -30,6 +30,7 @@ use crate::tls;
 const PAGE: &str = include_str!("../assets/app.html");
 const PAGE_JS: &str = include_str!("../assets/app-page.js");
 const CSS: &str = include_str!("../assets/style.css");
+const THEME_JS: &str = include_str!("../assets/theme.js");
 const MAX_STAGE: u64 = 2_000_000_000; // per file
 
 pub struct Running {
@@ -269,6 +270,7 @@ impl App {
             ("GET", "/") => (200, "text/html; charset=utf-8", PAGE.as_bytes().to_vec()),
             ("GET", "/s/app.js") => (200, "text/javascript; charset=utf-8", PAGE_JS.as_bytes().to_vec()),
             ("GET", "/s/style.css") => (200, "text/css; charset=utf-8", CSS.as_bytes().to_vec()),
+            ("GET", "/s/theme.js") => (200, "text/javascript; charset=utf-8", THEME_JS.as_bytes().to_vec()),
             ("GET", "/api/status") => json(200, self.status_json()),
             ("PUT", "/api/stage") => match self.stage(req, body) {
                 Ok(name) => json(200, format!("{{\"ok\":true,\"name\":{}}}", json_str(&name))),

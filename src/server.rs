@@ -11,6 +11,7 @@ use crate::share::{self, human, Mode, Share};
 
 const PAGE_CSS: &str = include_str!("../assets/style.css");
 const PAGE_JS: &str = include_str!("../assets/app.js");
+const THEME_JS: &str = include_str!("../assets/theme.js");
 const CHUNK: usize = 64 * 1024;
 
 pub trait Conn: Read + Write + Send {}
@@ -86,6 +87,7 @@ fn route(req: &Request, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, shar
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/s/style.css") => return http::respond(r.get_mut(), 200, "OK", "text/css; charset=utf-8", PAGE_CSS.as_bytes()),
         ("GET", "/s/app.js") => return http::respond(r.get_mut(), 200, "OK", "text/javascript; charset=utf-8", PAGE_JS.as_bytes()),
+        ("GET", "/s/theme.js") => return http::respond(r.get_mut(), 200, "OK", "text/javascript; charset=utf-8", THEME_JS.as_bytes()),
         ("GET", "/favicon.ico") => return http::respond(r.get_mut(), 404, "Not Found", "text/plain", b""),
         _ => {}
     }
@@ -120,9 +122,10 @@ fn route(req: &Request, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, shar
 
 fn page(title: &str, body: &str) -> Vec<u8> {
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta name=\"referrer\" content=\"no-referrer\"><title>{} · Charon</title><link rel=\"stylesheet\" href=\"/s/style.css\">\
-         <script src=\"/s/app.js\" defer></script></head><body><main><h1><span class=\"logo\">⛵</span> Charon</h1>{body}\
+        "<!doctype html><html lang=\"en\" class=\"no-js\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta name=\"referrer\" content=\"no-referrer\"><meta name=\"color-scheme\" content=\"light dark\"><title>{} · Charon</title><script src=\"/s/theme.js\"></script><link rel=\"stylesheet\" href=\"/s/style.css\">\
+         <script src=\"/s/app.js\" defer></script></head><body><main><div class=\"bar\"><h1><span class=\"logo\">⛵</span> Charon</h1>\
+         <button class=\"theme-toggle\" type=\"button\" aria-label=\"Switch to dark mode\"><span class=\"theme-toggle__label\">Dark</span></button></div>{body}\
          <p class=\"foot\">Charon carries files across your own network: nothing goes through the internet.</p></main></body></html>",
         html_escape(title)
     )

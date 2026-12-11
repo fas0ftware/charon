@@ -1,16 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
 <title>Charon</title>
+<!-- Apply the saved or system theme before first paint (no flash) -->
+<script src="/s/theme.js"></script>
 <link rel="stylesheet" href="/s/style.css">
 <script src="/s/app.js" defer></script>
 </head>
 <body class="app">
 <main>
-  <h1><span class="logo">⛵</span> Charon <small class="muted">files across your own network</small></h1>
+  <div class="bar">
+    <h1><span class="logo">⛵</span> Charon <small class="muted">files across your own network</small></h1>
+    <button class="theme-toggle" type="button" aria-label="Switch to dark mode"><span class="theme-toggle__label">Dark</span></button>
+  </div>
   <section id="pick">
     <label id="drop" class="drop" for="files">
       <b>Drop files here</b><span class="muted">or click to choose</span>
