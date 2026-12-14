@@ -1,6 +1,6 @@
 # Charon
 
-![Version](https://img.shields.io/badge/version-0.5.0-blue)
+![Version](https://img.shields.io/badge/version-0.6.0-blue)
 ![Rust](https://img.shields.io/badge/rust-1.75%2B-orange)
 ![TLS](https://img.shields.io/badge/TLS-rustls%200.23-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -31,6 +31,9 @@ $ charon send "Ödev klasörü"
 Sharing 1 file(s), 500.5 KB for 10 min; each can be opened 1 time(s).
   Ödev klasörü.zip holds 2 file(s); 1 link(s) or special file(s) left out
 ```
+
+A folder of 4 GB or more, or of 65 535 files and folders or more, goes as ZIP64 (up to
+250 000 entries); a smaller one stays in the classic format, which every unzip tool reads.
 
 | Phone, downloading (`charon send`) | Phone, sending to the laptop (`charon receive`) |
 |---|---|
@@ -140,12 +143,13 @@ body, and 30 wrong links. CI also shares a file over TLS with `curl` and runs
 
 - ~~`charon send --text`~~: done in 0.2.
 - ~~A folder as one `.zip`, streamed~~: done in 0.4.
-- Folders of 4 GB or more (ZIP64).
+- ~~Folders of 4 GB or more (ZIP64)~~: done in 0.6.
 - Picking a folder in `charon app`.
 - ~~Local time in the log~~: done in 0.5, read from the system's own zone file.
 
 ## Changelog
 
+- **0.6.0** – Folders of 4 GB or more: past the classic limits (4 GB, 65 535 entries) the folder's `.zip` is written as ZIP64, still streamed and with its exact size known up front. Smaller folders give the same bytes as before. Checked with a 4.8 GB folder whose last file starts past 4 GB: `unzip -t` and Python's `zipfile` read it without errors. Up to 250 000 entries.
 - **0.5.0** – The log shows local time (`22:52:10 +03`, summer time included). Charon reads the system's zone file (`$TZ` or `/etc/localtime`) itself: no time-zone crate, no libc call; if the file cannot be read it stays UTC.
 - **0.4.0** – `charon send FOLDER`: a folder goes as one `.zip`, built while it downloads. Nothing is written to disk; entries are stored, not compressed, so the exact size is known up front and the browser shows real progress. Names stay UTF-8 (Turkish letters intact), symlinks are never followed (left out and counted), a file that shrinks mid-download fails the download instead of giving a broken archive. Limit: under 4 GB and 65 535 entries.
 - **0.3.0** – `charon app`: a window to pick files, write a note and share with the QR code on screen, live progress, stop button. Also a CSS fix: the `hidden` attribute was overridden by the button style.
