@@ -72,3 +72,15 @@ ol.log li { padding: 4px 0; border-top: 1px solid var(--line); overflow-wrap: an
 .qrbox > div { flex: 1 1 16rem; min-width: 0; }
 .bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .bar h1 { margin: 0; }
+
+/* ==== Colour where it means something (2026-12-15) ====
+   The black & white theme stays; states get their colour on top of their word or glyph:
+   good green, warning amber, high orange, bad / critical red, info blue. Each keeps 4.5:1. */
+:root, :root[data-theme] { --st-good: #1b7f3b; --st-warn: #8a5a00; --st-high: #b34700; --st-bad: #c62828; --st-info: #1d4ed8; --st-on: #ffffff; }
+:root[data-theme="dark"] { --st-good: #4ade80; --st-warn: #ffd166; --st-high: #ff9f43; --st-bad: #ff6b6b; --st-info: #60a5fa; --st-on: #000000; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) { --st-good: #4ade80; --st-warn: #ffd166; --st-high: #ff9f43; --st-bad: #ff6b6b; --st-info: #60a5fa; --st-on: #000000; }
+}
+ul.files li.ok { border-color: var(--st-good); }
+ul.files li.bad { border-color: var(--st-bad); }
+button.danger { color: var(--st-bad); border-color: var(--st-bad); }
