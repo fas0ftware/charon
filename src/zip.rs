@@ -4,15 +4,20 @@
 //! archive is known before the first byte is sent: the browser shows real progress and the
 //! download has a Content-Length like any file. The CRC of each file is computed while it is
 //! sent and written in a data descriptor after it (general purpose bit 3).
-//! Limits of the classic format, checked up front: under 4 GB in all, at most 65 535 entries.
+//! An archive that fits the classic format (under 4 GB, under 65 535 entries) is written in
+//! it, byte for byte as before; a bigger one is written as ZIP64 (8-byte sizes and offsets),
+//! which Windows, macOS, 7-Zip, unzip 6 and Python read. Up to MAX_ENTRIES entries either way.
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const MAX_ENTRIES: usize = 65_535;
-pub const MAX_TOTAL: u64 = 0xFFFF_FFFF;
+/// Entries kept in memory while the archive is built (about 100 bytes each).
+pub const MAX_ENTRIES: usize = 250_000;
+/// Past these the classic fields overflow and the archive is written as ZIP64.
+const CLASSIC_TOTAL: u64 = 0xFFFF_FFFF;
+const CLASSIC_ENTRIES: usize = 0xFFFF;
 
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -30,25 +35,33 @@ pub struct Folder {
     pub entries: Vec<Entry>,
     /// Symlinks and special files left out (never followed: a link could point anywhere).
     pub skipped: usize,
+    /// Written as ZIP64: chosen by `scan` when the classic format would overflow.
+    pub zip64: bool,
 }
 
 const LOCAL: u64 = 30;
 const DESCRIPTOR: u64 = 16;
 const CENTRAL: u64 = 46;
 const END: u64 = 22;
+// ZIP64: an extra field in each local header of a file (the sizes there stay 0, they follow
+// in a descriptor with 8-byte sizes) and in each central entry (sizes and offset), then the
+// ZIP64 end record and its locator before the classic end.
+const LOCAL64_EXTRA: u64 = 20;
+const DESCRIPTOR64: u64 = 24;
+const CENTRAL64_EXTRA: u64 = 28;
+const END64: u64 = 56;
+const LOCATOR64: u64 = 20;
 
 impl Folder {
     /// Walk `dir` (not following symlinks), sorted by name so the archive is the same every time.
     pub fn scan(dir: &Path) -> io::Result<Folder> {
         let root = dir.file_name().map(|n| clean(&n.to_string_lossy())).filter(|n| !n.is_empty()).unwrap_or_else(|| "folder".into());
-        let mut f = Folder { entries: vec![], skipped: 0 };
+        let mut f = Folder { entries: vec![], skipped: 0, zip64: false };
         f.walk(dir, &root)?;
         if f.entries.len() > MAX_ENTRIES {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} has more than {MAX_ENTRIES} files and folders", dir.display())));
         }
-        if f.len() > MAX_TOTAL {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is 4 GB or more: share its files or subfolders separately", dir.display())));
-        }
+        f.zip64 = f.entries.len() >= CLASSIC_ENTRIES || f.len() > CLASSIC_TOTAL;
         Ok(f)
     }
 
@@ -88,13 +101,21 @@ impl Folder {
 
     /// The archive's exact length in bytes.
     pub fn len(&self) -> u64 {
+        let z = self.zip64;
         self.entries
             .iter()
             .map(|e| {
                 let n = e.name.len() as u64;
-                LOCAL + n + e.size + if e.dir { 0 } else { DESCRIPTOR } + CENTRAL + n
+                let local = LOCAL + n + if z && !e.dir { LOCAL64_EXTRA } else { 0 };
+                let desc = match (e.dir, z) {
+                    (true, _) => 0,
+                    (false, false) => DESCRIPTOR,
+                    (false, true) => DESCRIPTOR64,
+                };
+                local + e.size + desc + CENTRAL + n + if z { CENTRAL64_EXTRA } else { 0 }
             })
             .sum::<u64>()
+            + if z { END64 + LOCATOR64 } else { 0 }
             + END
     }
 
@@ -105,23 +126,32 @@ impl Folder {
     /// Write the whole archive to `w`. Fails if a file changed size since `scan`, so a
     /// half-right archive is never passed off as complete.
     pub fn write_to(&self, w: &mut dyn Write) -> io::Result<u64> {
+        let z = self.zip64;
+        let version: u16 = if z { 45 } else { 20 }; // 4.5 for ZIP64, else 2.0
         let mut out = Counter { w, n: 0 };
         let mut central = Vec::new();
         let mut buf = vec![0u8; 64 * 1024];
         for e in &self.entries {
-            let offset = out.n as u32;
+            let offset = out.n;
+            let local_extra: u16 = if z && !e.dir { LOCAL64_EXTRA as u16 } else { 0 };
             let flags: u16 = if e.dir { 1 << 11 } else { (1 << 11) | (1 << 3) }; // UTF-8 names; sizes after the data
-            let mut h = Vec::with_capacity(30 + e.name.len());
+            let mut h = Vec::with_capacity(30 + e.name.len() + local_extra as usize);
             h.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-            h.extend_from_slice(&20u16.to_le_bytes()); // version needed: 2.0
+            h.extend_from_slice(&version.to_le_bytes());
             h.extend_from_slice(&flags.to_le_bytes());
             h.extend_from_slice(&0u16.to_le_bytes()); // stored
             h.extend_from_slice(&e.dos_time.to_le_bytes());
             h.extend_from_slice(&e.dos_date.to_le_bytes());
             h.extend_from_slice(&[0u8; 12]); // crc, sizes: in the descriptor (0 for a folder)
             h.extend_from_slice(&(e.name.len() as u16).to_le_bytes());
-            h.extend_from_slice(&0u16.to_le_bytes());
+            h.extend_from_slice(&local_extra.to_le_bytes());
             h.extend_from_slice(e.name.as_bytes());
+            if local_extra > 0 {
+                // ZIP64 extra with both sizes 0: it tells readers the descriptor has 8-byte sizes
+                h.extend_from_slice(&1u16.to_le_bytes());
+                h.extend_from_slice(&16u16.to_le_bytes());
+                h.extend_from_slice(&[0u8; 16]);
+            }
             out.write_all(&h)?;
             let mut crc = Crc::new();
             if !e.dir {
@@ -137,41 +167,76 @@ impl Folder {
                     out.write_all(&buf[..got])?;
                     left -= got as u64;
                 }
-                let mut d = Vec::with_capacity(16);
+                let mut d = Vec::with_capacity(24);
                 d.extend_from_slice(&0x0807_4b50u32.to_le_bytes());
                 d.extend_from_slice(&crc.value().to_le_bytes());
-                d.extend_from_slice(&(e.size as u32).to_le_bytes());
-                d.extend_from_slice(&(e.size as u32).to_le_bytes());
+                if z {
+                    d.extend_from_slice(&e.size.to_le_bytes());
+                    d.extend_from_slice(&e.size.to_le_bytes());
+                } else {
+                    d.extend_from_slice(&(e.size as u32).to_le_bytes());
+                    d.extend_from_slice(&(e.size as u32).to_le_bytes());
+                }
                 out.write_all(&d)?;
             }
             let c = &mut central;
             c.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            c.extend_from_slice(&(3u16 << 8 | 20).to_le_bytes()); // made by Unix, 2.0
-            c.extend_from_slice(&20u16.to_le_bytes());
+            c.extend_from_slice(&(3u16 << 8 | version).to_le_bytes()); // made by Unix
+            c.extend_from_slice(&version.to_le_bytes());
             c.extend_from_slice(&flags.to_le_bytes());
             c.extend_from_slice(&0u16.to_le_bytes());
             c.extend_from_slice(&e.dos_time.to_le_bytes());
             c.extend_from_slice(&e.dos_date.to_le_bytes());
             c.extend_from_slice(&crc.value().to_le_bytes());
-            c.extend_from_slice(&(e.size as u32).to_le_bytes());
-            c.extend_from_slice(&(e.size as u32).to_le_bytes());
+            let (size32, offset32) = if z { (u32::MAX, u32::MAX) } else { (e.size as u32, offset as u32) };
+            c.extend_from_slice(&size32.to_le_bytes());
+            c.extend_from_slice(&size32.to_le_bytes());
             c.extend_from_slice(&(e.name.len() as u16).to_le_bytes());
-            c.extend_from_slice(&[0u8; 8]); // extra, comment, disk, internal attributes
+            c.extend_from_slice(&(if z { CENTRAL64_EXTRA as u16 } else { 0 }).to_le_bytes());
+            c.extend_from_slice(&[0u8; 6]); // comment, disk, internal attributes
             let mode: u32 = if e.dir { 0o040755 } else { 0o100644 };
             c.extend_from_slice(&(mode << 16 | if e.dir { 0x10 } else { 0 }).to_le_bytes());
-            c.extend_from_slice(&offset.to_le_bytes());
+            c.extend_from_slice(&offset32.to_le_bytes());
             c.extend_from_slice(e.name.as_bytes());
+            if z {
+                // the three fields set to 0xFFFFFFFF above, in the order the format gives
+                c.extend_from_slice(&1u16.to_le_bytes());
+                c.extend_from_slice(&24u16.to_le_bytes());
+                c.extend_from_slice(&e.size.to_le_bytes());
+                c.extend_from_slice(&e.size.to_le_bytes());
+                c.extend_from_slice(&offset.to_le_bytes());
+            }
         }
-        let cd_offset = out.n as u32;
+        let cd_offset = out.n;
         out.write_all(&central)?;
-        let count = self.entries.len() as u16;
+        let count = self.entries.len() as u64;
+        if z {
+            let end64_offset = out.n;
+            let mut r = Vec::with_capacity((END64 + LOCATOR64) as usize);
+            r.extend_from_slice(&0x0606_4b50u32.to_le_bytes());
+            r.extend_from_slice(&(END64 - 12).to_le_bytes()); // size of the rest of this record
+            r.extend_from_slice(&(3u16 << 8 | version).to_le_bytes());
+            r.extend_from_slice(&version.to_le_bytes());
+            r.extend_from_slice(&[0u8; 8]); // this disk, disk with the directory
+            r.extend_from_slice(&count.to_le_bytes());
+            r.extend_from_slice(&count.to_le_bytes());
+            r.extend_from_slice(&(central.len() as u64).to_le_bytes());
+            r.extend_from_slice(&cd_offset.to_le_bytes());
+            r.extend_from_slice(&0x0706_4b50u32.to_le_bytes()); // the locator
+            r.extend_from_slice(&0u32.to_le_bytes());
+            r.extend_from_slice(&end64_offset.to_le_bytes());
+            r.extend_from_slice(&1u32.to_le_bytes());
+            out.write_all(&r)?;
+        }
+        let (count16, cd_size32, cd_offset32) =
+            if z { (u16::MAX, u32::MAX, u32::MAX) } else { (count as u16, central.len() as u32, cd_offset as u32) };
         let mut end = Vec::with_capacity(22);
         end.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
         end.extend_from_slice(&[0u8; 4]); // this disk, disk with the directory
-        end.extend_from_slice(&count.to_le_bytes());
-        end.extend_from_slice(&count.to_le_bytes());
-        end.extend_from_slice(&(central.len() as u32).to_le_bytes());
-        end.extend_from_slice(&cd_offset.to_le_bytes());
+        end.extend_from_slice(&count16.to_le_bytes());
+        end.extend_from_slice(&count16.to_le_bytes());
+        end.extend_from_slice(&cd_size32.to_le_bytes());
+        end.extend_from_slice(&cd_offset32.to_le_bytes());
         end.extend_from_slice(&0u16.to_le_bytes());
         out.write_all(&end)?;
         Ok(out.n)
@@ -322,6 +387,94 @@ mod tests {
         assert_eq!(&out[..4], b"PK\x03\x04");
         assert_eq!(&out[out.len() - 22..out.len() - 18], b"PK\x05\x06");
         assert_eq!(u16::from_le_bytes([out[out.len() - 12], out[out.len() - 11]]), 5);
+    }
+
+    fn u16_at(b: &[u8], i: usize) -> u16 {
+        u16::from_le_bytes(b[i..i + 2].try_into().unwrap())
+    }
+    fn u32_at(b: &[u8], i: usize) -> u32 {
+        u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
+    }
+    fn u64_at(b: &[u8], i: usize) -> u64 {
+        u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
+    }
+
+    #[test]
+    fn zip64_layout_is_exact_and_points_at_the_right_places() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("büyük");
+        fs::create_dir_all(root.join("alt")).unwrap();
+        fs::write(root.join("a.txt"), "merhaba").unwrap();
+        fs::write(root.join("alt/b.bin"), vec![7u8; 70_000]).unwrap();
+        let mut f = Folder::scan(&root).unwrap();
+        assert!(!f.zip64, "a small folder stays classic");
+        let mut classic = vec![];
+        f.write_to(&mut classic).unwrap();
+        f.zip64 = true; // what scan picks past 4 GB, on a folder small enough for a test
+        let mut out = vec![];
+        assert_eq!(f.write_to(&mut out).unwrap(), f.len());
+        assert_eq!(out.len() as u64, f.len());
+        assert!(out.len() > classic.len());
+
+        let n = out.len();
+        let end = n - 22;
+        assert_eq!(u32_at(&out, end), 0x0605_4b50);
+        assert_eq!((u16_at(&out, end + 10), u32_at(&out, end + 16)), (0xFFFF, u32::MAX));
+        let loc = end - 20;
+        assert_eq!(u32_at(&out, loc), 0x0706_4b50);
+        let end64 = u64_at(&out, loc + 8) as usize;
+        assert_eq!(end64, loc - 56);
+        assert_eq!(u32_at(&out, end64), 0x0606_4b50);
+        assert_eq!(u64_at(&out, end64 + 32), 4, "entries");
+        let (cd_size, cd) = (u64_at(&out, end64 + 40) as usize, u64_at(&out, end64 + 48) as usize);
+        assert_eq!(cd + cd_size, end64);
+
+        // every central entry: sizes and offset in the ZIP64 extra, pointing at its local header
+        let mut at = cd;
+        let mut seen = vec![];
+        while at < cd + cd_size {
+            assert_eq!(u32_at(&out, at), 0x0201_4b50);
+            assert_eq!(u16_at(&out, at + 6), 45);
+            assert_eq!((u32_at(&out, at + 20), u32_at(&out, at + 42)), (u32::MAX, u32::MAX));
+            let (nl, xl) = (u16_at(&out, at + 28) as usize, u16_at(&out, at + 30) as usize);
+            let name = std::str::from_utf8(&out[at + 46..at + 46 + nl]).unwrap().to_string();
+            let x = at + 46 + nl;
+            assert_eq!((u16_at(&out, x), u16_at(&out, x + 2), xl), (1, 24, 28));
+            let (size, offset) = (u64_at(&out, x + 4), u64_at(&out, x + 20) as usize);
+            assert_eq!(u32_at(&out, offset), 0x0403_4b50);
+            assert_eq!(&out[offset + 30..offset + 30 + nl], name.as_bytes());
+            if !name.ends_with('/') {
+                // local ZIP64 extra, the data, then a descriptor with 8-byte sizes and the CRC
+                assert_eq!(u16_at(&out, offset + 28), 20);
+                let data = offset + 30 + nl + 20;
+                let desc = data + size as usize;
+                assert_eq!(u32_at(&out, desc), 0x0807_4b50);
+                let mut c = Crc::new();
+                c.update(&out[data..desc]);
+                assert_eq!(u32_at(&out, desc + 4), c.value());
+                assert_eq!(u32_at(&out, at + 16), c.value());
+                assert_eq!((u64_at(&out, desc + 8), u64_at(&out, desc + 16)), (size, size));
+            }
+            seen.push((name, size));
+            at = x + xl;
+        }
+        assert_eq!(
+            seen,
+            [("büyük/".into(), 0), ("büyük/a.txt".into(), 7), ("büyük/alt/".into(), 0), ("büyük/alt/b.bin".into(), 70_000)]
+        );
+    }
+
+    #[test]
+    fn many_entries_switch_to_zip64() {
+        let d = tempfile::tempdir().unwrap();
+        for i in 0..CLASSIC_ENTRIES {
+            fs::File::create(d.path().join(format!("{i}"))).unwrap();
+        }
+        let f = Folder::scan(d.path()).unwrap();
+        assert_eq!(f.entries.len(), CLASSIC_ENTRIES + 1, "the files and the folder itself");
+        assert!(f.zip64);
+        let mut out = vec![];
+        assert_eq!(f.write_to(&mut out).unwrap(), f.len());
     }
 
     #[test]

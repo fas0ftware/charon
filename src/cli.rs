@@ -23,7 +23,7 @@ usage:
   common: [--port 8765] [--http] [--bind ADDRESS]
 
   send         share files; the link works --downloads times per file, for --minutes, then Charon exits
-               a folder goes as one .zip, built while it downloads (nothing written to disk; under 4 GB)
+               a folder goes as one .zip, built while it downloads (nothing written to disk; ZIP64 past 4 GB)
                --text shares a note shown once on the page (- reads it from standard input,
                so a password does not end up in your shell history)
   receive      open a page where a phone or another computer can send files here
