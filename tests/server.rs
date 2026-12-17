@@ -121,6 +121,7 @@ fn over_tls() {
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(id.cert.clone()).unwrap();
+    #[allow(deprecated)] // same ring provider as src/tls.rs
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let client = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

@@ -73,6 +73,10 @@ pub fn identity(dir: &Path, ips: &[IpAddr]) -> io::Result<Identity> {
 }
 
 pub fn server_config(id: &Identity) -> io::Result<Arc<rustls::ServerConfig>> {
+    // rustls 0.23.48 deprecates the ring provider for lacking post-quantum
+    // key exchange. Charon stays on ring (pure Rust build, no C/cmake);
+    // moving to aws-lc-rs is a separate, deliberate change.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
