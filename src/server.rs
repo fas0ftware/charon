@@ -37,7 +37,9 @@ impl Server {
         let mut workers = vec![];
         loop {
             if self.stop.load(Ordering::SeqCst) {
-                lock(&self.share).closed.get_or_insert_with(|| "stopped".into());
+                lock(&self.share)
+                    .closed
+                    .get_or_insert_with(|| "stopped".into());
                 break;
             }
             if lock(&self.share).check_done(Instant::now()) {
@@ -45,13 +47,16 @@ impl Server {
             }
             match listener.accept() {
                 Ok((stream, peer)) => {
-                    let (share, tls, log) = (self.share.clone(), self.tls.clone(), self.log.clone());
+                    let (share, tls, log) =
+                        (self.share.clone(), self.tls.clone(), self.log.clone());
                     workers.push(std::thread::spawn(move || {
                         let _ = handle(stream, peer, &share, tls, &log);
                     }));
                     workers.retain(|w| !w.is_finished());
                 }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(40)),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(40))
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -63,7 +68,13 @@ impl Server {
     }
 }
 
-fn handle(stream: TcpStream, peer: SocketAddr, share: &Mutex<Share>, tls: Option<Arc<rustls::ServerConfig>>, log: &Log) -> io::Result<()> {
+fn handle(
+    stream: TcpStream,
+    peer: SocketAddr,
+    share: &Mutex<Share>,
+    tls: Option<Arc<rustls::ServerConfig>>,
+    log: &Log,
+) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(60)))?;
     stream.set_write_timeout(Some(Duration::from_secs(60)))?;
@@ -78,17 +89,57 @@ fn handle(stream: TcpStream, peer: SocketAddr, share: &Mutex<Share>, tls: Option
     let req = match http::read_head(&mut r) {
         Ok(req) => req,
         Err(http::HeadError::Closed) => return Ok(()),
-        Err(_) => return http::respond(r.get_mut(), 400, "Bad Request", "text/plain", b"bad request\n"),
+        Err(_) => {
+            return http::respond(
+                r.get_mut(),
+                400,
+                "Bad Request",
+                "text/plain",
+                b"bad request\n",
+            )
+        }
     };
     route(&req, &mut r, peer, share, log)
 }
 
-fn route(req: &Request, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, share: &Mutex<Share>, log: &Log) -> io::Result<()> {
+fn route(
+    req: &Request,
+    r: &mut BufReader<Box<dyn Conn>>,
+    peer: SocketAddr,
+    share: &Mutex<Share>,
+    log: &Log,
+) -> io::Result<()> {
     match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/s/style.css") => return http::respond(r.get_mut(), 200, "OK", "text/css; charset=utf-8", PAGE_CSS.as_bytes()),
-        ("GET", "/s/app.js") => return http::respond(r.get_mut(), 200, "OK", "text/javascript; charset=utf-8", PAGE_JS.as_bytes()),
-        ("GET", "/s/theme.js") => return http::respond(r.get_mut(), 200, "OK", "text/javascript; charset=utf-8", THEME_JS.as_bytes()),
-        ("GET", "/favicon.ico") => return http::respond(r.get_mut(), 404, "Not Found", "text/plain", b""),
+        ("GET", "/s/style.css") => {
+            return http::respond(
+                r.get_mut(),
+                200,
+                "OK",
+                "text/css; charset=utf-8",
+                PAGE_CSS.as_bytes(),
+            )
+        }
+        ("GET", "/s/app.js") => {
+            return http::respond(
+                r.get_mut(),
+                200,
+                "OK",
+                "text/javascript; charset=utf-8",
+                PAGE_JS.as_bytes(),
+            )
+        }
+        ("GET", "/s/theme.js") => {
+            return http::respond(
+                r.get_mut(),
+                200,
+                "OK",
+                "text/javascript; charset=utf-8",
+                THEME_JS.as_bytes(),
+            )
+        }
+        ("GET", "/favicon.ico") => {
+            return http::respond(r.get_mut(), 404, "Not Found", "text/plain", b"")
+        }
         _ => {}
     }
     // Every other URL starts with the secret: /<token>/...
@@ -102,7 +153,16 @@ fn route(req: &Request, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, shar
             return http::respond(r.get_mut(), 404, "Not Found", "text/plain", b"not found\n");
         }
         if s.check_done(Instant::now()) {
-            return http::respond(r.get_mut(), 410, "Gone", "text/html; charset=utf-8", &page("Link used up", "<p>This link has expired or was already used.</p>"));
+            return http::respond(
+                r.get_mut(),
+                410,
+                "Gone",
+                "text/html; charset=utf-8",
+                &page(
+                    "Link used up",
+                    "<p>This link has expired or was already used.</p>",
+                ),
+            );
         }
     }
     match (req.method.as_str(), rest) {
@@ -114,7 +174,9 @@ fn route(req: &Request, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, shar
             let body = index(&lock(share));
             http::respond(r.get_mut(), 200, "OK", "text/html; charset=utf-8", &body)
         }
-        ("GET", Some(f)) if f.starts_with("f/") => download(f[2..].parse().ok(), r, peer, share, log),
+        ("GET", Some(f)) if f.starts_with("f/") => {
+            download(f[2..].parse().ok(), r, peer, share, log)
+        }
         ("PUT", Some("up")) => upload(req, r, peer, share, log),
         _ => http::respond(r.get_mut(), 404, "Not Found", "text/plain", b"not found\n"),
     }
@@ -133,7 +195,10 @@ fn page(title: &str, body: &str) -> Vec<u8> {
 }
 
 fn left(s: &Share) -> String {
-    let secs = s.expires.saturating_duration_since(Instant::now()).as_secs();
+    let secs = s
+        .expires
+        .saturating_duration_since(Instant::now())
+        .as_secs();
     if secs >= 60 {
         format!("{} min", secs.div_ceil(60))
     } else {
@@ -190,74 +255,175 @@ fn index(s: &Share) -> Vec<u8> {
     }
 }
 
-fn download(i: Option<usize>, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, share: &Mutex<Share>, log: &Log) -> io::Result<()> {
-    let Some(i) = i else { return http::respond(r.get_mut(), 404, "Not Found", "text/plain", b"not found\n") };
+fn download(
+    i: Option<usize>,
+    r: &mut BufReader<Box<dyn Conn>>,
+    peer: SocketAddr,
+    share: &Mutex<Share>,
+    log: &Log,
+) -> io::Result<()> {
+    let Some(i) = i else {
+        return http::respond(r.get_mut(), 404, "Not Found", "text/plain", b"not found\n");
+    };
     let Some(f) = lock(share).start_download(i) else {
-        return http::respond(r.get_mut(), 410, "Gone", "text/html; charset=utf-8", &page("Already downloaded", "<p>This file was already downloaded.</p>"));
+        return http::respond(
+            r.get_mut(),
+            410,
+            "Gone",
+            "text/html; charset=utf-8",
+            &page(
+                "Already downloaded",
+                "<p>This file was already downloaded.</p>",
+            ),
+        );
     };
     if let Some(text) = &f.text {
         let w = r.get_mut();
-        let result = http::write_head(w, 200, "OK", &[("Content-Type", "text/plain; charset=utf-8".into())], text.len() as u64)
-            .and_then(|_| w.write_all(text.as_bytes()))
-            .and_then(|_| w.flush());
+        let result = http::write_head(
+            w,
+            200,
+            "OK",
+            &[("Content-Type", "text/plain; charset=utf-8".into())],
+            text.len() as u64,
+        )
+        .and_then(|_| w.write_all(text.as_bytes()))
+        .and_then(|_| w.flush());
         lock(share).end_download(i, result.is_ok());
         match &result {
             Ok(()) => log(&format!("{} was shown the note", peer.ip())),
-            Err(e) => log(&format!("{}: showing the note failed ({e}); it can be tried again", peer.ip())),
+            Err(e) => log(&format!(
+                "{}: showing the note failed ({e}); it can be tried again",
+                peer.ip()
+            )),
         }
         return result;
     }
     if let Some(folder) = &f.folder {
         let result = (|| -> io::Result<()> {
-            let disposition = format!("attachment; filename=\"{}\"; filename*=UTF-8''{}", share::ascii_name(&f.name), share::rfc5987(&f.name));
+            let disposition = format!(
+                "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+                share::ascii_name(&f.name),
+                share::rfc5987(&f.name)
+            );
             let w = r.get_mut();
-            http::write_head(w, 200, "OK", &[("Content-Type", "application/zip".into()), ("Content-Disposition", disposition)], f.size)?;
+            http::write_head(
+                w,
+                200,
+                "OK",
+                &[
+                    ("Content-Type", "application/zip".into()),
+                    ("Content-Disposition", disposition),
+                ],
+                f.size,
+            )?;
             let mut out = io::BufWriter::with_capacity(CHUNK, &mut *w);
             folder.write_to(&mut out)?;
             out.flush()
         })();
         lock(share).end_download(i, result.is_ok());
         match &result {
-            Ok(()) => log(&format!("{} downloaded {} ({}, {} file(s))", peer.ip(), f.name, human(f.size), folder.files())),
-            Err(e) => log(&format!("{}: download of {} stopped ({e}); it can be tried again", peer.ip(), f.name)),
+            Ok(()) => log(&format!(
+                "{} downloaded {} ({}, {} file(s))",
+                peer.ip(),
+                f.name,
+                human(f.size),
+                folder.files()
+            )),
+            Err(e) => log(&format!(
+                "{}: download of {} stopped ({e}); it can be tried again",
+                peer.ip(),
+                f.name
+            )),
         }
         return result;
     }
     let result = (|| -> io::Result<()> {
         let mut file = std::fs::File::open(&f.path)?;
         let size = file.metadata()?.len();
-        let disposition = format!("attachment; filename=\"{}\"; filename*=UTF-8''{}", share::ascii_name(&f.name), share::rfc5987(&f.name));
+        let disposition = format!(
+            "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+            share::ascii_name(&f.name),
+            share::rfc5987(&f.name)
+        );
         let w = r.get_mut();
-        http::write_head(w, 200, "OK", &[("Content-Type", "application/octet-stream".into()), ("Content-Disposition", disposition)], size)?;
+        http::write_head(
+            w,
+            200,
+            "OK",
+            &[
+                ("Content-Type", "application/octet-stream".into()),
+                ("Content-Disposition", disposition),
+            ],
+            size,
+        )?;
         let sent = io::copy(&mut (&mut file).take(size), w)?;
         w.flush()?;
         if sent != size {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the file shrank while it was sent"));
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the file shrank while it was sent",
+            ));
         }
         Ok(())
     })();
     lock(share).end_download(i, result.is_ok());
     match &result {
-        Ok(()) => log(&format!("{} downloaded {} ({})", peer.ip(), f.name, human(f.size))),
-        Err(e) => log(&format!("{}: download of {} stopped ({e}); it can be tried again", peer.ip(), f.name)),
+        Ok(()) => log(&format!(
+            "{} downloaded {} ({})",
+            peer.ip(),
+            f.name,
+            human(f.size)
+        )),
+        Err(e) => log(&format!(
+            "{}: download of {} stopped ({e}); it can be tried again",
+            peer.ip(),
+            f.name
+        )),
     }
     result
 }
 
-fn upload(req: &Request, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, share: &Mutex<Share>, log: &Log) -> io::Result<()> {
+fn upload(
+    req: &Request,
+    r: &mut BufReader<Box<dyn Conn>>,
+    peer: SocketAddr,
+    share: &Mutex<Share>,
+    log: &Log,
+) -> io::Result<()> {
     let (dir, max_size) = match &lock(share).mode {
         Mode::Receive { dir, max_size, .. } => (dir.clone(), *max_size),
         _ => return http::respond(r.get_mut(), 404, "Not Found", "text/plain", b"not found\n"),
     };
     let Some(len) = req.content_length() else {
-        return http::respond(r.get_mut(), 411, "Length Required", "application/json", br#"{"ok":false,"error":"length required"}"#);
+        return http::respond(
+            r.get_mut(),
+            411,
+            "Length Required",
+            "application/json",
+            br#"{"ok":false,"error":"length required"}"#,
+        );
     };
     if len > max_size {
-        return http::respond(r.get_mut(), 413, "Payload Too Large", "application/json",
-                             format!(r#"{{"ok":false,"error":"larger than {}"}}"#, human(max_size)).as_bytes());
+        return http::respond(
+            r.get_mut(),
+            413,
+            "Payload Too Large",
+            "application/json",
+            format!(
+                r#"{{"ok":false,"error":"larger than {}"}}"#,
+                human(max_size)
+            )
+            .as_bytes(),
+        );
     }
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        return http::respond(r.get_mut(), 500, "Error", "application/json", format!(r#"{{"ok":false,"error":"{}"}}"#, json_str(&e.to_string())).as_bytes());
+        return http::respond(
+            r.get_mut(),
+            500,
+            "Error",
+            "application/json",
+            format!(r#"{{"ok":false,"error":"{}"}}"#, json_str(&e.to_string())).as_bytes(),
+        );
     }
     let name = share::safe_name(req.query.get("name").map(|s| s.as_str()).unwrap_or(""));
     let part = format!(".{name}.charon-part");
@@ -268,18 +434,39 @@ fn upload(req: &Request, r: &mut BufReader<Box<dyn Conn>>, peer: SocketAddr, sha
     if !complete {
         let _ = std::fs::remove_file(&tmp);
         log(&format!("{}: upload of {name} was interrupted", peer.ip()));
-        return http::respond(r.get_mut(), 400, "Bad Request", "application/json", br#"{"ok":false,"error":"upload interrupted"}"#);
+        return http::respond(
+            r.get_mut(),
+            400,
+            "Bad Request",
+            "application/json",
+            br#"{"ok":false,"error":"upload interrupted"}"#,
+        );
     }
     // Move the finished file to its final, unique name (never replacing anything).
     let (placeholder, final_path) = share::create_unique(&dir, &name)?;
     drop(placeholder);
     std::fs::rename(&tmp, &final_path)?;
-    let saved = final_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let saved = final_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     if let Mode::Receive { received, .. } = &mut lock(share).mode {
         received.push((saved.clone(), len));
     }
-    log(&format!("{} sent {} ({}) -> {}", peer.ip(), saved, human(len), final_path.display()));
-    http::respond(r.get_mut(), 200, "OK", "application/json", format!(r#"{{"ok":true,"name":"{}"}}"#, json_str(&saved)).as_bytes())
+    log(&format!(
+        "{} sent {} ({}) -> {}",
+        peer.ip(),
+        saved,
+        human(len),
+        final_path.display()
+    ));
+    http::respond(
+        r.get_mut(),
+        200,
+        "OK",
+        "application/json",
+        format!(r#"{{"ok":true,"name":"{}"}}"#, json_str(&saved)).as_bytes(),
+    )
 }
 
 fn json_str(s: &str) -> String {

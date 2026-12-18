@@ -28,7 +28,12 @@ pub const MAX_TEXT: usize = 64 * 1024;
 #[derive(Debug)]
 pub enum Mode {
     Send(Vec<SharedFile>),
-    Receive { dir: PathBuf, max_size: u64, max_uploads: u32, received: Vec<(String, u64)> },
+    Receive {
+        dir: PathBuf,
+        max_size: u64,
+        max_uploads: u32,
+        received: Vec<(String, u64)>,
+    },
 }
 
 #[derive(Debug)]
@@ -43,13 +48,19 @@ pub struct Share {
 
 pub fn new_token() -> String {
     let mut b = [0u8; 16]; // 128 bits: not guessable, even with every device on the network trying
-    SystemRandom::new().fill(&mut b).expect("the system random generator failed");
+    SystemRandom::new()
+        .fill(&mut b)
+        .expect("the system random generator failed");
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// Constant-time comparison, so response timing says nothing about how much of a guess was right.
 pub fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 /// A file name that is safe to show, to put in a Content-Disposition header and to create on disk:
@@ -58,7 +69,9 @@ pub fn safe_name(raw: &str) -> String {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
     let mut s: String = base
         .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ' | '(' | ')' | '+' | ','))
+        .filter(|c| {
+            c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ' | '(' | ')' | '+' | ',')
+        })
         .take(100)
         .collect();
     s = s.trim().trim_start_matches('.').trim().to_string();
@@ -71,7 +84,16 @@ pub fn safe_name(raw: &str) -> String {
 
 /// ASCII fallback for the Content-Disposition `filename=` (the real name goes in `filename*`).
 pub fn ascii_name(name: &str) -> String {
-    let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || ".-_ ()+,".contains(c) { c } else { '_' }).collect();
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || ".-_ ()+,".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     if s.trim_matches('_').is_empty() {
         "file".into()
     } else {
@@ -81,7 +103,13 @@ pub fn ascii_name(name: &str) -> String {
 
 pub fn rfc5987(name: &str) -> String {
     name.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect()
 }
 
@@ -92,16 +120,28 @@ pub fn create_unique(dir: &Path, name: &str) -> io::Result<(File, PathBuf)> {
         _ => (name, ""),
     };
     for n in 0..1000 {
-        let candidate = if n == 0 { name.to_string() } else { format!("{stem} ({n}){ext}") };
+        let candidate = if n == 0 {
+            name.to_string()
+        } else {
+            format!("{stem} ({n}){ext}")
+        };
         let path = dir.join(&candidate);
         // create_new is O_CREAT|O_EXCL: it fails on anything already there, a symlink included.
-        match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
             Ok(f) => return Ok((f, path)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "too many files with this name"))
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "too many files with this name",
+    ))
 }
 
 pub fn human(b: u64) -> String {
@@ -136,39 +176,85 @@ impl Share {
         let mut files = vec![];
         for p in paths {
             let meta = fs::metadata(p)?;
-            let raw = p.canonicalize().ok().and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+            let raw = p
+                .canonicalize()
+                .ok()
+                .and_then(|c| c.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_default();
             if meta.is_dir() {
                 let folder = crate::zip::Folder::scan(p)?;
                 let name = format!("{}.zip", safe_name(&raw));
-                files.push(SharedFile { path: p.clone(), name, size: folder.len(), started: 0, finished: 0, text: None,
-                                        folder: Some(std::sync::Arc::new(folder)) });
+                files.push(SharedFile {
+                    path: p.clone(),
+                    name,
+                    size: folder.len(),
+                    started: 0,
+                    finished: 0,
+                    text: None,
+                    folder: Some(std::sync::Arc::new(folder)),
+                });
                 continue;
             }
             if !meta.is_file() {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} is not a file or a folder", p.display())));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("{} is not a file or a folder", p.display()),
+                ));
             }
             let name = safe_name(&raw);
-            files.push(SharedFile { path: p.clone(), name, size: meta.len(), started: 0, finished: 0, text: None, folder: None });
+            files.push(SharedFile {
+                path: p.clone(),
+                name,
+                size: meta.len(),
+                started: 0,
+                finished: 0,
+                text: None,
+                folder: None,
+            });
         }
         Ok(Share::with(Mode::Send(files), minutes, max_downloads))
     }
 
     /// A note (a password, an address) shown once on the page, optionally next to files.
-    pub fn send_text(text: String, paths: &[PathBuf], minutes: u64, max_downloads: u32) -> io::Result<Share> {
+    pub fn send_text(
+        text: String,
+        paths: &[PathBuf],
+        minutes: u64,
+        max_downloads: u32,
+    ) -> io::Result<Share> {
         if text.is_empty() || text.len() > MAX_TEXT {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("the text must be 1 byte to {} KB", MAX_TEXT / 1024)));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("the text must be 1 byte to {} KB", MAX_TEXT / 1024),
+            ));
         }
         let mut share = Share::send(paths, minutes, max_downloads)?;
         if let Mode::Send(files) = &mut share.mode {
-            let note = SharedFile { path: PathBuf::new(), name: "Note".into(), size: text.len() as u64, started: 0, finished: 0,
-                                    text: Some(std::sync::Arc::new(text)), folder: None };
+            let note = SharedFile {
+                path: PathBuf::new(),
+                name: "Note".into(),
+                size: text.len() as u64,
+                started: 0,
+                finished: 0,
+                text: Some(std::sync::Arc::new(text)),
+                folder: None,
+            };
             files.insert(0, note);
         }
         Ok(share)
     }
 
     pub fn receive(dir: PathBuf, minutes: u64, max_size: u64, max_uploads: u32) -> Share {
-        Share::with(Mode::Receive { dir, max_size, max_uploads, received: vec![] }, minutes, 0)
+        Share::with(
+            Mode::Receive {
+                dir,
+                max_size,
+                max_uploads,
+                received: vec![],
+            },
+            minutes,
+            0,
+        )
     }
 
     fn with(mode: Mode, minutes: u64, max_downloads: u32) -> Share {
@@ -196,7 +282,11 @@ impl Share {
                 Mode::Send(files) if files.iter().all(|f| f.finished >= self.max_downloads) => {
                     Some("everything was downloaded".to_string())
                 }
-                Mode::Receive { max_uploads, received, .. } if *max_uploads > 0 && received.len() as u32 >= *max_uploads => {
+                Mode::Receive {
+                    max_uploads,
+                    received,
+                    ..
+                } if *max_uploads > 0 && received.len() as u32 >= *max_uploads => {
                     Some("the files arrived".to_string())
                 }
                 _ => None,
@@ -250,9 +340,15 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(safe_name("../../etc/passwd"), "passwd");
-        assert_eq!(safe_name("C:\\Users\\x\\Şirket raporu.pdf"), "Şirket raporu.pdf");
+        assert_eq!(
+            safe_name("C:\\Users\\x\\Şirket raporu.pdf"),
+            "Şirket raporu.pdf"
+        );
         assert_eq!(safe_name(".bashrc"), "bashrc");
-        assert_eq!(safe_name("a\"b\r\nContent-Type: x<script>.txt"), "abContent-Type xscript.txt");
+        assert_eq!(
+            safe_name("a\"b\r\nContent-Type: x<script>.txt"),
+            "abContent-Type xscript.txt"
+        );
         assert_eq!(safe_name("..."), "file");
         assert_eq!(safe_name(&"x".repeat(300)).len(), 100);
         assert_eq!(ascii_name("Şirket raporu.pdf"), "_irket raporu.pdf");
@@ -272,9 +368,16 @@ mod tests {
         assert!(p3.exists());
         std::os::unix::fs::symlink("/etc/hostname", d.path().join("link.txt")).unwrap();
         let (_, p5) = create_unique(d.path(), "link.txt").unwrap();
-        assert_eq!(p5.file_name().unwrap(), "link (1).txt", "an existing symlink is left alone");
+        assert_eq!(
+            p5.file_name().unwrap(),
+            "link (1).txt",
+            "an existing symlink is left alone"
+        );
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(p1).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(p1).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]
@@ -293,10 +396,16 @@ mod tests {
         fs::write(&p, "hi").unwrap();
         let mut s = Share::send(&[p], 10, 1).unwrap();
         assert!(s.start_download(0).is_some());
-        assert!(s.start_download(0).is_none(), "one download at a time on a one-time link");
+        assert!(
+            s.start_download(0).is_none(),
+            "one download at a time on a one-time link"
+        );
         s.end_download(0, false);
         assert!(!s.check_done(Instant::now()));
-        assert!(s.start_download(0).is_some(), "an aborted download can be retried");
+        assert!(
+            s.start_download(0).is_some(),
+            "an aborted download can be retried"
+        );
         s.end_download(0, true);
         assert!(s.check_done(Instant::now()));
         assert_eq!(s.closed.as_deref(), Some("everything was downloaded"));

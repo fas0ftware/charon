@@ -16,7 +16,9 @@ pub struct Request {
 
 impl Request {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(&name.to_ascii_lowercase()).map(|s| s.as_str())
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(|s| s.as_str())
     }
     pub fn content_length(&self) -> Option<u64> {
         self.header("content-length")?.trim().parse().ok()
@@ -59,9 +61,17 @@ pub fn read_head<R: BufRead>(r: &mut R) -> Result<Request, HeadError> {
     let mut head = Vec::new();
     loop {
         let before = head.len();
-        let n = r.by_ref().take((MAX_HEAD - head.len() + 1) as u64).read_until(b'\n', &mut head).map_err(|_| HeadError::Closed)?;
+        let n = r
+            .by_ref()
+            .take((MAX_HEAD - head.len() + 1) as u64)
+            .read_until(b'\n', &mut head)
+            .map_err(|_| HeadError::Closed)?;
         if n == 0 {
-            return Err(if head.is_empty() { HeadError::Closed } else { HeadError::Bad });
+            return Err(if head.is_empty() {
+                HeadError::Closed
+            } else {
+                HeadError::Bad
+            });
         }
         if head.len() > MAX_HEAD {
             return Err(HeadError::TooLarge);
@@ -75,7 +85,11 @@ pub fn read_head<R: BufRead>(r: &mut R) -> Result<Request, HeadError> {
     let mut lines = text.split("\r\n").flat_map(|l| l.split('\n'));
     let first = lines.next().ok_or(HeadError::Bad)?;
     let mut parts = first.split(' ');
-    let (method, target, version) = (parts.next().ok_or(HeadError::Bad)?, parts.next().ok_or(HeadError::Bad)?, parts.next().ok_or(HeadError::Bad)?);
+    let (method, target, version) = (
+        parts.next().ok_or(HeadError::Bad)?,
+        parts.next().ok_or(HeadError::Bad)?,
+        parts.next().ok_or(HeadError::Bad)?,
+    );
     if !version.starts_with("HTTP/1.") || !target.starts_with('/') || parts.next().is_some() {
         return Err(HeadError::Bad);
     }
@@ -93,7 +107,12 @@ pub fn read_head<R: BufRead>(r: &mut R) -> Result<Request, HeadError> {
             Some((percent_decode(k)?, percent_decode(v)?))
         })
         .collect();
-    Ok(Request { method: method.to_string(), path: percent_decode(path).ok_or(HeadError::Bad)?, query, headers })
+    Ok(Request {
+        method: method.to_string(),
+        path: percent_decode(path).ok_or(HeadError::Bad)?,
+        query,
+        headers,
+    })
 }
 
 pub const SECURITY_HEADERS: &[(&str, &str)] = &[
@@ -105,7 +124,13 @@ pub const SECURITY_HEADERS: &[(&str, &str)] = &[
     ("Connection", "close"),
 ];
 
-pub fn write_head<W: Write>(w: &mut W, status: u16, reason: &str, headers: &[(&str, String)], len: u64) -> io::Result<()> {
+pub fn write_head<W: Write>(
+    w: &mut W,
+    status: u16,
+    reason: &str,
+    headers: &[(&str, String)],
+    len: u64,
+) -> io::Result<()> {
     let mut out = format!("HTTP/1.1 {status} {reason}\r\nContent-Length: {len}\r\n");
     for (k, v) in SECURITY_HEADERS {
         out += &format!("{k}: {v}\r\n");
@@ -117,8 +142,20 @@ pub fn write_head<W: Write>(w: &mut W, status: u16, reason: &str, headers: &[(&s
     w.write_all(out.as_bytes())
 }
 
-pub fn respond<W: Write>(w: &mut W, status: u16, reason: &str, ctype: &str, body: &[u8]) -> io::Result<()> {
-    write_head(w, status, reason, &[("Content-Type", ctype.to_string())], body.len() as u64)?;
+pub fn respond<W: Write>(
+    w: &mut W,
+    status: u16,
+    reason: &str,
+    ctype: &str,
+    body: &[u8],
+) -> io::Result<()> {
+    write_head(
+        w,
+        status,
+        reason,
+        &[("Content-Type", ctype.to_string())],
+        body.len() as u64,
+    )?;
     w.write_all(body)?;
     w.flush()
 }
@@ -144,7 +181,8 @@ mod tests {
 
     #[test]
     fn head_parsing() {
-        let raw = b"PUT /abc/up?name=a%20b.txt&x HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello";
+        let raw =
+            b"PUT /abc/up?name=a%20b.txt&x HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello";
         let mut r = &raw[..];
         let req = read_head(&mut r).unwrap();
         assert_eq!((req.method.as_str(), req.path.as_str()), ("PUT", "/abc/up"));
@@ -160,14 +198,26 @@ mod tests {
         big.extend(b"\r\n\r\n");
         assert_eq!(read_head(&mut &big[..]).unwrap_err(), HeadError::TooLarge);
         assert_eq!(read_head(&mut &b""[..]).unwrap_err(), HeadError::Closed);
-        assert_eq!(read_head(&mut &b"GET / HTTP/1.1\r\nHost"[..]).unwrap_err(), HeadError::Bad);
-        assert_eq!(read_head(&mut &b"GET http://x/ HTTP/1.1\r\n\r\n"[..]).unwrap_err(), HeadError::Bad);
-        assert_eq!(read_head(&mut &b"GET /%zz HTTP/1.1\r\n\r\n"[..]).unwrap_err(), HeadError::Bad);
+        assert_eq!(
+            read_head(&mut &b"GET / HTTP/1.1\r\nHost"[..]).unwrap_err(),
+            HeadError::Bad
+        );
+        assert_eq!(
+            read_head(&mut &b"GET http://x/ HTTP/1.1\r\n\r\n"[..]).unwrap_err(),
+            HeadError::Bad
+        );
+        assert_eq!(
+            read_head(&mut &b"GET /%zz HTTP/1.1\r\n\r\n"[..]).unwrap_err(),
+            HeadError::Bad
+        );
     }
 
     #[test]
     fn escaping() {
-        assert_eq!(html_escape("<img src=x onerror='a'>&"), "&lt;img src=x onerror=&#39;a&#39;&gt;&amp;");
+        assert_eq!(
+            html_escape("<img src=x onerror='a'>&"),
+            "&lt;img src=x onerror=&#39;a&#39;&gt;&amp;"
+        );
         assert_eq!(percent_decode("%E2%9C%93+ok"), Some("✓ ok".into()));
         assert_eq!(percent_decode("%4"), None);
     }

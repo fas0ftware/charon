@@ -62,7 +62,9 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
     };
     let mut it = argv.iter();
     let num = |v: Option<&String>, name: &str| -> Result<u64, String> {
-        v.and_then(|s| s.parse::<u64>().ok()).filter(|n| *n > 0).ok_or(format!("{name} needs a positive number"))
+        v.and_then(|s| s.parse::<u64>().ok())
+            .filter(|n| *n > 0)
+            .ok_or(format!("{name} needs a positive number"))
     };
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -72,12 +74,37 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "--minutes" => a.minutes = num(it.next(), "--minutes")?.min(24 * 60),
             "--downloads" => a.downloads = num(it.next(), "--downloads")?.min(1000) as u32,
             "--uploads" => a.uploads = num(it.next(), "--uploads")?.min(100_000) as u32,
-            "--port" => a.port = it.next().and_then(|s| s.parse().ok()).ok_or("--port needs a port number")?,
-            "--max-size" => a.max_size = it.next().and_then(|s| share::parse_size(s)).filter(|n| *n > 0).ok_or("--max-size needs a size like 500M or 2G")?,
-            "--bind" => a.bind = Some(it.next().and_then(|s| s.parse().ok()).ok_or("--bind needs an IP address")?),
+            "--port" => {
+                a.port = it
+                    .next()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or("--port needs a port number")?
+            }
+            "--max-size" => {
+                a.max_size = it
+                    .next()
+                    .and_then(|s| share::parse_size(s))
+                    .filter(|n| *n > 0)
+                    .ok_or("--max-size needs a size like 500M or 2G")?
+            }
+            "--bind" => {
+                a.bind = Some(
+                    it.next()
+                        .and_then(|s| s.parse().ok())
+                        .ok_or("--bind needs an IP address")?,
+                )
+            }
             "--http" => a.http = true,
-            "--text" => a.text = Some(it.next().cloned().ok_or("--text needs the text, or - to read it from standard input")?),
-            s if s.starts_with('-') => return Err(format!("unknown option {s:?} (see charon --help)")),
+            "--text" => {
+                a.text = Some(
+                    it.next()
+                        .cloned()
+                        .ok_or("--text needs the text, or - to read it from standard input")?,
+                )
+            }
+            s if s.starts_with('-') => {
+                return Err(format!("unknown option {s:?} (see charon --help)"))
+            }
             path if a.cmd == "send" => a.files.push(PathBuf::from(path)),
             path if a.cmd == "receive" && a.dir.is_none() => a.dir = Some(PathBuf::from(path)),
             other => return Err(format!("unexpected {other:?} (see charon --help)")),
@@ -103,7 +130,12 @@ pub fn lan_ip() -> Option<IpAddr> {
 
 pub fn qr(text: &str) -> String {
     match QrCode::new(text.as_bytes()) {
-        Ok(code) => code.render::<Dense1x2>().dark_color(Dense1x2::Light).light_color(Dense1x2::Dark).quiet_zone(true).build(),
+        Ok(code) => code
+            .render::<Dense1x2>()
+            .dark_color(Dense1x2::Light)
+            .light_color(Dense1x2::Dark)
+            .quiet_zone(true)
+            .build(),
         Err(_) => String::new(),
     }
 }
@@ -115,7 +147,9 @@ pub fn read_text(arg: &str) -> std::io::Result<String> {
     }
     use std::io::Read;
     let mut s = String::new();
-    std::io::stdin().take(crate::share::MAX_TEXT as u64 + 1).read_to_string(&mut s)?;
+    std::io::stdin()
+        .take(crate::share::MAX_TEXT as u64 + 1)
+        .read_to_string(&mut s)?;
     if s.ends_with('\n') {
         s.pop();
         if s.ends_with('\r') {
@@ -126,11 +160,18 @@ pub fn read_text(arg: &str) -> std::io::Result<String> {
 }
 
 fn downloads_dir() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Downloads").join("Charon")
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Downloads")
+        .join("Charon")
 }
 
 fn now_hm(zone: &crate::tz::Zone) -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     zone.clock(secs as i64)
 }
 
@@ -162,7 +203,7 @@ pub fn run(argv: &[String]) -> i32 {
                 return 1;
             }
         };
-        let port = if a.port == 8765 { 8766 } else { a.port };   // the window, not the share
+        let port = if a.port == 8765 { 8766 } else { a.port }; // the window, not the share
         return match crate::app::serve(app, port) {
             Ok(()) => 0,
             Err(e) => {
@@ -187,7 +228,9 @@ pub fn run(argv: &[String]) -> i32 {
     }
     let share = match a.cmd.as_str() {
         "send" => match match &a.text {
-            Some(t) => read_text(t).and_then(|t| Share::send_text(t, &a.files, a.minutes, a.downloads)),
+            Some(t) => {
+                read_text(t).and_then(|t| Share::send_text(t, &a.files, a.minutes, a.downloads))
+            }
             None => Share::send(&a.files, a.minutes, a.downloads),
         } {
             Ok(s) => s,
@@ -196,14 +239,28 @@ pub fn run(argv: &[String]) -> i32 {
                 return 1;
             }
         },
-        _ => Share::receive(a.dir.clone().unwrap_or_else(downloads_dir), a.minutes, a.max_size, a.uploads),
+        _ => Share::receive(
+            a.dir.clone().unwrap_or_else(downloads_dir),
+            a.minutes,
+            a.max_size,
+            a.uploads,
+        ),
     };
     let tls_cfg = if a.http {
         None
     } else {
-        match tls::identity(&tls::data_dir(), &ips).and_then(|id| Ok((tls::fingerprint(&id.cert), id.created, tls::server_config(&id)?))) {
+        match tls::identity(&tls::data_dir(), &ips).and_then(|id| {
+            Ok((
+                tls::fingerprint(&id.cert),
+                id.created,
+                tls::server_config(&id)?,
+            ))
+        }) {
             Ok((fp, created, cfg)) => {
-                println!("TLS certificate {}: SHA-256 {fp}", if created { "(new)" } else { "(this machine's)" });
+                println!(
+                    "TLS certificate {}: SHA-256 {fp}",
+                    if created { "(new)" } else { "(this machine's)" }
+                );
                 Some(cfg)
             }
             Err(e) => {
@@ -213,7 +270,9 @@ pub fn run(argv: &[String]) -> i32 {
         }
     };
     let bind_ip = a.bind.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-    let listener = match TcpListener::bind(SocketAddr::new(bind_ip, a.port)).or_else(|_| TcpListener::bind(SocketAddr::new(bind_ip, 0))) {
+    let listener = match TcpListener::bind(SocketAddr::new(bind_ip, a.port))
+        .or_else(|_| TcpListener::bind(SocketAddr::new(bind_ip, 0)))
+    {
         Ok(l) => l,
         Err(e) => {
             eprintln!("charon: cannot listen: {e}");
@@ -221,8 +280,20 @@ pub fn run(argv: &[String]) -> i32 {
         }
     };
     let port = listener.local_addr().map(|s| s.port()).unwrap_or(a.port);
-    let host = ip.map(|i| if i.is_ipv6() { format!("[{i}]") } else { i.to_string() }).unwrap_or_else(|| "localhost".into());
-    let url = format!("{}://{host}:{port}/{}/", if a.http { "http" } else { "https" }, share.token);
+    let host = ip
+        .map(|i| {
+            if i.is_ipv6() {
+                format!("[{i}]")
+            } else {
+                i.to_string()
+            }
+        })
+        .unwrap_or_else(|| "localhost".into());
+    let url = format!(
+        "{}://{host}:{port}/{}/",
+        if a.http { "http" } else { "https" },
+        share.token
+    );
     match &share.mode {
         share::Mode::Send(files) => {
             let notes = files.iter().filter(|f| f.text.is_some()).count();
@@ -233,16 +304,28 @@ pub fn run(argv: &[String]) -> i32 {
                 (_, 0) => "a note".to_string(),
                 (_, n) => format!("a note and {n} file(s), {}", human(total)),
             };
-            println!("Sharing {what} for {} min; each can be opened {} time(s).", a.minutes, a.downloads);
+            println!(
+                "Sharing {what} for {} min; each can be opened {} time(s).",
+                a.minutes, a.downloads
+            );
             for f in files.iter() {
                 if let Some(z) = &f.folder {
-                    let skipped = if z.skipped > 0 { format!("; {} link(s) or special file(s) left out", z.skipped) } else { String::new() };
+                    let skipped = if z.skipped > 0 {
+                        format!("; {} link(s) or special file(s) left out", z.skipped)
+                    } else {
+                        String::new()
+                    };
                     println!("  {} holds {} file(s){skipped}", f.name, z.files());
                 }
             }
         }
         share::Mode::Receive { dir, max_size, .. } => {
-            println!("Receiving into {} (up to {} per file) for {} min.", dir.display(), human(*max_size), a.minutes);
+            println!(
+                "Receiving into {} (up to {} per file) for {} min.",
+                dir.display(),
+                human(*max_size),
+                a.minutes
+            );
         }
     }
     println!("\n{}\n{url}\n", qr(&url));
@@ -252,7 +335,12 @@ pub fn run(argv: &[String]) -> i32 {
     println!("Anyone with this link can use it until it ends; Ctrl+C stops sharing.\n");
     let zone = crate::tz::Zone::local();
     let log: Log = Arc::new(move |line: &str| println!("{}  {line}", now_hm(&zone)));
-    let server = Server { share: Arc::new(Mutex::new(share)), tls: tls_cfg, log, stop: Arc::new(AtomicBool::new(false)) };
+    let server = Server {
+        share: Arc::new(Mutex::new(share)),
+        tls: tls_cfg,
+        log,
+        stop: Arc::new(AtomicBool::new(false)),
+    };
     match server.run(listener) {
         Ok(reason) => {
             println!("Done: {reason}.");

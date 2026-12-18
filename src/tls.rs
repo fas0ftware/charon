@@ -28,12 +28,21 @@ pub struct Identity {
 
 pub fn fingerprint(cert: &[u8]) -> String {
     let d = ring::digest::digest(&ring::digest::SHA256, cert);
-    d.as_ref().iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
+    d.as_ref()
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect::<Vec<_>>()
+        .join(":")
 }
 
 fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
-    let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
     f.write_all(data)?;
     f.sync_all()?;
     fs::rename(tmp, path)
@@ -41,16 +50,26 @@ fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
 
 /// Load the stored certificate if it names every address in `ips`, else make a new one.
 pub fn identity(dir: &Path, ips: &[IpAddr]) -> io::Result<Identity> {
-    let (cert_path, key_path, ips_path) = (dir.join("cert.pem"), dir.join("key.pem"), dir.join("cert.ips"));
+    let (cert_path, key_path, ips_path) = (
+        dir.join("cert.pem"),
+        dir.join("key.pem"),
+        dir.join("cert.ips"),
+    );
     let mut want: Vec<String> = ips.iter().map(|i| i.to_string()).collect();
     want.sort();
-    let stored: Vec<String> = fs::read_to_string(&ips_path).map(|t| t.lines().map(String::from).collect()).unwrap_or_default();
+    let stored: Vec<String> = fs::read_to_string(&ips_path)
+        .map(|t| t.lines().map(String::from).collect())
+        .unwrap_or_default();
     if want.iter().all(|i| stored.contains(i)) {
         if let (Ok(c), Ok(k)) = (fs::read(&cert_path), fs::read(&key_path)) {
             let cert = CertificateDer::from_pem_slice(&c);
             let key = PrivateKeyDer::from_pem_slice(&k);
             if let (Ok(cert), Ok(key)) = (cert, key) {
-                return Ok(Identity { cert, key, created: false });
+                return Ok(Identity {
+                    cert,
+                    key,
+                    created: false,
+                });
             }
         }
     }
@@ -64,12 +83,20 @@ pub fn identity(dir: &Path, ips: &[IpAddr]) -> io::Result<Identity> {
     names.extend(all.iter().cloned());
     let rcgen::CertifiedKey { cert, key_pair } =
         rcgen::generate_simple_self_signed(names).map_err(|e| io::Error::other(e.to_string()))?;
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)?;
     write_private(&key_path, key_pair.serialize_pem().as_bytes())?;
     write_private(&cert_path, cert.pem().as_bytes())?;
     write_private(&ips_path, all.join("\n").as_bytes())?;
-    let key = PrivateKeyDer::try_from(key_pair.serialize_der()).map_err(|e| io::Error::other(e.to_string()))?;
-    Ok(Identity { cert: cert.der().clone(), key, created: true })
+    let key = PrivateKeyDer::try_from(key_pair.serialize_der())
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(Identity {
+        cert: cert.der().clone(),
+        key,
+        created: true,
+    })
 }
 
 pub fn server_config(id: &Identity) -> io::Result<Arc<rustls::ServerConfig>> {
@@ -103,9 +130,19 @@ mod tests {
         assert_eq!(fingerprint(&first.cert), fingerprint(&again.cert));
         let moved = identity(d.path(), &[b]).unwrap();
         assert!(moved.created && fingerprint(&moved.cert) != fingerprint(&first.cert));
-        assert!(!identity(d.path(), &[a]).unwrap().created, "both addresses are remembered");
+        assert!(
+            !identity(d.path(), &[a]).unwrap().created,
+            "both addresses are remembered"
+        );
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(d.path().join("key.pem")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(d.path().join("key.pem"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         assert!(server_config(&moved).is_ok());
         assert_eq!(fingerprint(&moved.cert).len(), 32 * 3 - 1);
     }

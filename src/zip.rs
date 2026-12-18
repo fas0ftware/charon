@@ -55,11 +55,25 @@ const LOCATOR64: u64 = 20;
 impl Folder {
     /// Walk `dir` (not following symlinks), sorted by name so the archive is the same every time.
     pub fn scan(dir: &Path) -> io::Result<Folder> {
-        let root = dir.file_name().map(|n| clean(&n.to_string_lossy())).filter(|n| !n.is_empty()).unwrap_or_else(|| "folder".into());
-        let mut f = Folder { entries: vec![], skipped: 0, zip64: false };
+        let root = dir
+            .file_name()
+            .map(|n| clean(&n.to_string_lossy()))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "folder".into());
+        let mut f = Folder {
+            entries: vec![],
+            skipped: 0,
+            zip64: false,
+        };
         f.walk(dir, &root)?;
         if f.entries.len() > MAX_ENTRIES {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{} has more than {MAX_ENTRIES} files and folders", dir.display())));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "{} has more than {MAX_ENTRIES} files and folders",
+                    dir.display()
+                ),
+            ));
         }
         f.zip64 = f.entries.len() >= CLASSIC_ENTRIES || f.len() > CLASSIC_TOTAL;
         Ok(f)
@@ -68,7 +82,14 @@ impl Folder {
     fn walk(&mut self, dir: &Path, prefix: &str) -> io::Result<()> {
         let meta = fs::symlink_metadata(dir)?;
         let (t, d) = dos_time(meta.modified().ok());
-        self.entries.push(Entry { name: format!("{prefix}/"), path: dir.to_path_buf(), size: 0, dir: true, dos_time: t, dos_date: d });
+        self.entries.push(Entry {
+            name: format!("{prefix}/"),
+            path: dir.to_path_buf(),
+            size: 0,
+            dir: true,
+            dos_time: t,
+            dos_date: d,
+        });
         let mut children: Vec<_> = fs::read_dir(dir)?.collect::<io::Result<_>>()?;
         children.sort_by_key(|c| c.file_name());
         for c in children {
@@ -84,7 +105,14 @@ impl Folder {
             } else if ft.is_file() {
                 let m = c.metadata()?;
                 let (t, d) = dos_time(m.modified().ok());
-                self.entries.push(Entry { name: format!("{prefix}/{name}"), path, size: m.len(), dir: false, dos_time: t, dos_date: d });
+                self.entries.push(Entry {
+                    name: format!("{prefix}/{name}"),
+                    path,
+                    size: m.len(),
+                    dir: false,
+                    dos_time: t,
+                    dos_date: d,
+                });
             } else {
                 self.skipped += 1;
             }
@@ -161,7 +189,10 @@ impl Folder {
                     let want = buf.len().min(left as usize);
                     let got = file.read(&mut buf[..want])?;
                     if got == 0 {
-                        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, format!("{} shrank while it was sent", e.name)));
+                        return Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            format!("{} shrank while it was sent", e.name),
+                        ));
                     }
                     crc.update(&buf[..got]);
                     out.write_all(&buf[..got])?;
@@ -188,7 +219,11 @@ impl Folder {
             c.extend_from_slice(&e.dos_time.to_le_bytes());
             c.extend_from_slice(&e.dos_date.to_le_bytes());
             c.extend_from_slice(&crc.value().to_le_bytes());
-            let (size32, offset32) = if z { (u32::MAX, u32::MAX) } else { (e.size as u32, offset as u32) };
+            let (size32, offset32) = if z {
+                (u32::MAX, u32::MAX)
+            } else {
+                (e.size as u32, offset as u32)
+            };
             c.extend_from_slice(&size32.to_le_bytes());
             c.extend_from_slice(&size32.to_le_bytes());
             c.extend_from_slice(&(e.name.len() as u16).to_le_bytes());
@@ -228,8 +263,11 @@ impl Folder {
             r.extend_from_slice(&1u32.to_le_bytes());
             out.write_all(&r)?;
         }
-        let (count16, cd_size32, cd_offset32) =
-            if z { (u16::MAX, u32::MAX, u32::MAX) } else { (count as u16, central.len() as u32, cd_offset as u32) };
+        let (count16, cd_size32, cd_offset32) = if z {
+            (u16::MAX, u32::MAX, u32::MAX)
+        } else {
+            (count as u16, central.len() as u32, cd_offset as u32)
+        };
         let mut end = Vec::with_capacity(22);
         end.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
         end.extend_from_slice(&[0u8; 4]); // this disk, disk with the directory
@@ -262,7 +300,11 @@ impl Write for Counter<'_> {
 /// One path component as it goes in the archive: no separators, no control characters,
 /// never `.` or `..`, at most 200 characters (unzip tools trust these names).
 pub fn clean(raw: &str) -> String {
-    let s: String = raw.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).take(200).collect();
+    let s: String = raw
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\'))
+        .take(200)
+        .collect();
     let s = s.trim().to_string();
     if s.chars().all(|c| c == '.') {
         String::new()
@@ -273,7 +315,11 @@ pub fn clean(raw: &str) -> String {
 
 /// MS-DOS time and date (UTC: Charon carries no time-zone database), clamped to 1980–2107.
 pub fn dos_time(t: Option<SystemTime>) -> (u16, u16) {
-    let secs = t.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0).max(315_532_800); // 1980-01-01
+    let secs = t
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+        .max(315_532_800); // 1980-01-01
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     let (y, m, d) = civil(days);
@@ -306,7 +352,11 @@ const fn table() -> [u32; 256] {
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {
-            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
             k += 1;
         }
         t[i] = c;
@@ -355,7 +405,11 @@ mod tests {
         let (time, date) = dos_time(Some(t));
         assert_eq!((date >> 9, date >> 5 & 15, date & 31), (46, 12, 5));
         assert_eq!((time >> 11, time >> 5 & 63, (time & 31) * 2), (13, 45, 30));
-        assert_eq!(dos_time(None).1, 1 << 5 | 1, "before 1980 becomes 1980-01-01");
+        assert_eq!(
+            dos_time(None).1,
+            1 << 5 | 1,
+            "before 1980 becomes 1980-01-01"
+        );
     }
 
     #[test]
@@ -379,14 +433,26 @@ mod tests {
         assert_eq!(f.files(), 2);
         assert_eq!(f.skipped, 1, "the symlink is not followed");
         let names: Vec<_> = f.entries.iter().map(|e| e.name.as_str()).collect();
-        assert_eq!(names, ["Fotoğraflar/", "Fotoğraflar/a.txt", "Fotoğraflar/alt/", "Fotoğraflar/alt/b.bin", "Fotoğraflar/boş/"]);
+        assert_eq!(
+            names,
+            [
+                "Fotoğraflar/",
+                "Fotoğraflar/a.txt",
+                "Fotoğraflar/alt/",
+                "Fotoğraflar/alt/b.bin",
+                "Fotoğraflar/boş/"
+            ]
+        );
         let mut out = vec![];
         let n = f.write_to(&mut out).unwrap();
         assert_eq!(n, f.len());
         assert_eq!(out.len() as u64, f.len());
         assert_eq!(&out[..4], b"PK\x03\x04");
         assert_eq!(&out[out.len() - 22..out.len() - 18], b"PK\x05\x06");
-        assert_eq!(u16::from_le_bytes([out[out.len() - 12], out[out.len() - 11]]), 5);
+        assert_eq!(
+            u16::from_le_bytes([out[out.len() - 12], out[out.len() - 11]]),
+            5
+        );
     }
 
     fn u16_at(b: &[u8], i: usize) -> u16 {
@@ -419,14 +485,20 @@ mod tests {
         let n = out.len();
         let end = n - 22;
         assert_eq!(u32_at(&out, end), 0x0605_4b50);
-        assert_eq!((u16_at(&out, end + 10), u32_at(&out, end + 16)), (0xFFFF, u32::MAX));
+        assert_eq!(
+            (u16_at(&out, end + 10), u32_at(&out, end + 16)),
+            (0xFFFF, u32::MAX)
+        );
         let loc = end - 20;
         assert_eq!(u32_at(&out, loc), 0x0706_4b50);
         let end64 = u64_at(&out, loc + 8) as usize;
         assert_eq!(end64, loc - 56);
         assert_eq!(u32_at(&out, end64), 0x0606_4b50);
         assert_eq!(u64_at(&out, end64 + 32), 4, "entries");
-        let (cd_size, cd) = (u64_at(&out, end64 + 40) as usize, u64_at(&out, end64 + 48) as usize);
+        let (cd_size, cd) = (
+            u64_at(&out, end64 + 40) as usize,
+            u64_at(&out, end64 + 48) as usize,
+        );
         assert_eq!(cd + cd_size, end64);
 
         // every central entry: sizes and offset in the ZIP64 extra, pointing at its local header
@@ -435,9 +507,17 @@ mod tests {
         while at < cd + cd_size {
             assert_eq!(u32_at(&out, at), 0x0201_4b50);
             assert_eq!(u16_at(&out, at + 6), 45);
-            assert_eq!((u32_at(&out, at + 20), u32_at(&out, at + 42)), (u32::MAX, u32::MAX));
-            let (nl, xl) = (u16_at(&out, at + 28) as usize, u16_at(&out, at + 30) as usize);
-            let name = std::str::from_utf8(&out[at + 46..at + 46 + nl]).unwrap().to_string();
+            assert_eq!(
+                (u32_at(&out, at + 20), u32_at(&out, at + 42)),
+                (u32::MAX, u32::MAX)
+            );
+            let (nl, xl) = (
+                u16_at(&out, at + 28) as usize,
+                u16_at(&out, at + 30) as usize,
+            );
+            let name = std::str::from_utf8(&out[at + 46..at + 46 + nl])
+                .unwrap()
+                .to_string();
             let x = at + 46 + nl;
             assert_eq!((u16_at(&out, x), u16_at(&out, x + 2), xl), (1, 24, 28));
             let (size, offset) = (u64_at(&out, x + 4), u64_at(&out, x + 20) as usize);
@@ -453,14 +533,22 @@ mod tests {
                 c.update(&out[data..desc]);
                 assert_eq!(u32_at(&out, desc + 4), c.value());
                 assert_eq!(u32_at(&out, at + 16), c.value());
-                assert_eq!((u64_at(&out, desc + 8), u64_at(&out, desc + 16)), (size, size));
+                assert_eq!(
+                    (u64_at(&out, desc + 8), u64_at(&out, desc + 16)),
+                    (size, size)
+                );
             }
             seen.push((name, size));
             at = x + xl;
         }
         assert_eq!(
             seen,
-            [("büyük/".into(), 0), ("büyük/a.txt".into(), 7), ("büyük/alt/".into(), 0), ("büyük/alt/b.bin".into(), 70_000)]
+            [
+                ("büyük/".into(), 0),
+                ("büyük/a.txt".into(), 7),
+                ("büyük/alt/".into(), 0),
+                ("büyük/alt/b.bin".into(), 70_000)
+            ]
         );
     }
 
@@ -471,7 +559,11 @@ mod tests {
             fs::File::create(d.path().join(format!("{i}"))).unwrap();
         }
         let f = Folder::scan(d.path()).unwrap();
-        assert_eq!(f.entries.len(), CLASSIC_ENTRIES + 1, "the files and the folder itself");
+        assert_eq!(
+            f.entries.len(),
+            CLASSIC_ENTRIES + 1,
+            "the files and the folder itself"
+        );
         assert!(f.zip64);
         let mut out = vec![];
         assert_eq!(f.write_to(&mut out).unwrap(), f.len());

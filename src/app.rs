@@ -123,14 +123,25 @@ fn unescape(s: &str) -> String {
 
 pub fn qr_svg(text: &str) -> String {
     QrCode::new(text.as_bytes())
-        .map(|c| c.render::<svg::Color>().min_dimensions(240, 240).quiet_zone(true).build())
+        .map(|c| {
+            c.render::<svg::Color>()
+                .min_dimensions(240, 240)
+                .quiet_zone(true)
+                .build()
+        })
         .unwrap_or_default()
 }
 
 impl App {
     pub fn new(bind: IpAddr, share_port: u16, use_tls: bool) -> io::Result<App> {
-        let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        let staging = base.join(format!("charon-app-{}-{}", std::process::id(), &share::new_token()[..8]));
+        let base = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let staging = base.join(format!(
+            "charon-app-{}-{}",
+            std::process::id(),
+            &share::new_token()[..8]
+        ));
         fs::DirBuilder::new().mode(0o700).create(&staging)?;
         Ok(App {
             staging,
@@ -147,7 +158,13 @@ impl App {
         let staged = self.staged.lock().unwrap_or_else(|e| e.into_inner());
         let files: Vec<String> = staged
             .iter()
-            .map(|(n, _, s)| format!("{{\"name\":{},\"size\":{s},\"human\":{}}}", json_str(n), json_str(&share::human(*s))))
+            .map(|(n, _, s)| {
+                format!(
+                    "{{\"name\":{},\"size\":{s},\"human\":{}}}",
+                    json_str(n),
+                    json_str(&share::human(*s))
+                )
+            })
             .collect();
         let run = self.running.lock().unwrap_or_else(|e| e.into_inner());
         let share = match run.as_ref() {
@@ -157,12 +174,28 @@ impl App {
                 let items: Vec<String> = match &s.mode {
                     Mode::Send(fs) => fs
                         .iter()
-                        .map(|f| format!("{{\"name\":{},\"done\":{},\"note\":{}}}", json_str(&f.name), f.finished, f.text.is_some()))
+                        .map(|f| {
+                            format!(
+                                "{{\"name\":{},\"done\":{},\"note\":{}}}",
+                                json_str(&f.name),
+                                f.finished,
+                                f.text.is_some()
+                            )
+                        })
                         .collect(),
                     _ => vec![],
                 };
-                let left = s.expires.saturating_duration_since(Instant::now()).as_secs();
-                let log: Vec<String> = r.log.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|l| json_str(l)).collect();
+                let left = s
+                    .expires
+                    .saturating_duration_since(Instant::now())
+                    .as_secs();
+                let log: Vec<String> = r
+                    .log
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .map(|l| json_str(l))
+                    .collect();
                 let done = r.done.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 format!(
                     "{{\"url\":{},\"svg\":{},\"fingerprint\":{},\"each\":{},\"left\":{left},\"items\":[{}],\"log\":[{}],\"done\":{}}}",
@@ -180,19 +213,28 @@ impl App {
     }
 
     fn stage(&self, req: &Request, body: &mut impl Read) -> Result<String, (u16, String)> {
-        let len = req.content_length().ok_or((411, "length required".to_string()))?;
+        let len = req
+            .content_length()
+            .ok_or((411, "length required".to_string()))?;
         if len > MAX_STAGE {
             return Err((413, format!("larger than {}", share::human(MAX_STAGE))));
         }
         let name = share::safe_name(req.query.get("name").map(|s| s.as_str()).unwrap_or(""));
-        let (mut file, path) = share::create_unique(&self.staging, &name).map_err(|e| (500, e.to_string()))?;
+        let (mut file, path) =
+            share::create_unique(&self.staging, &name).map_err(|e| (500, e.to_string()))?;
         let got = io::copy(&mut body.take(len), &mut file).map_err(|e| (400, e.to_string()))?;
         if got != len {
             let _ = fs::remove_file(&path);
             return Err((400, "upload interrupted".into()));
         }
-        let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(name);
-        self.staged.lock().unwrap_or_else(|e| e.into_inner()).push((shown.clone(), path, len));
+        let shown = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or(name);
+        self.staged
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((shown.clone(), path, len));
         Ok(shown)
     }
 
@@ -210,46 +252,105 @@ impl App {
                 return Err((409, "a share is already running: stop it first".into()));
             }
         }
-        let num = |k: &str, d: u64, max: u64| field(body, k).and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0).unwrap_or(d).min(max);
-        let (minutes, downloads) = (num("minutes", 10, 24 * 60), num("downloads", 1, 1000) as u32);
+        let num = |k: &str, d: u64, max: u64| {
+            field(body, k)
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|n| *n > 0)
+                .unwrap_or(d)
+                .min(max)
+        };
+        let (minutes, downloads) = (
+            num("minutes", 10, 24 * 60),
+            num("downloads", 1, 1000) as u32,
+        );
         let text = field(body, "text").map(unescape).unwrap_or_default();
-        let paths: Vec<PathBuf> = self.staged.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, p, _)| p.clone()).collect();
+        let paths: Vec<PathBuf> = self
+            .staged
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(_, p, _)| p.clone())
+            .collect();
         if paths.is_empty() && text.is_empty() {
             return Err((400, "pick a file or write a note first".into()));
         }
-        let share = if text.is_empty() { Share::send(&paths, minutes, downloads) } else { Share::send_text(text, &paths, minutes, downloads) }
-            .map_err(|e| (400, e.to_string()))?;
-        let ip = if self.bind.is_unspecified() { crate::cli::lan_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)) } else { self.bind };
+        let share = if text.is_empty() {
+            Share::send(&paths, minutes, downloads)
+        } else {
+            Share::send_text(text, &paths, minutes, downloads)
+        }
+        .map_err(|e| (400, e.to_string()))?;
+        let ip = if self.bind.is_unspecified() {
+            crate::cli::lan_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
+        } else {
+            self.bind
+        };
         let (tls_cfg, fingerprint) = if self.use_tls {
             let id = tls::identity(&self.tls_dir, &[ip]).map_err(|e| (500, e.to_string()))?;
-            (Some(tls::server_config(&id).map_err(|e| (500, e.to_string()))?), tls::fingerprint(&id.cert))
+            (
+                Some(tls::server_config(&id).map_err(|e| (500, e.to_string()))?),
+                tls::fingerprint(&id.cert),
+            )
         } else {
             (None, String::new())
         };
         let listener = TcpListener::bind(SocketAddr::new(self.bind, self.share_port))
             .or_else(|_| TcpListener::bind(SocketAddr::new(self.bind, 0)))
             .map_err(|e| (500, e.to_string()))?;
-        let port = listener.local_addr().map(|a| a.port()).unwrap_or(self.share_port);
-        let host = if ip.is_ipv6() { format!("[{ip}]") } else { ip.to_string() };
-        let url = format!("{}://{host}:{port}/{}/", if self.use_tls { "https" } else { "http" }, share.token);
+        let port = listener
+            .local_addr()
+            .map(|a| a.port())
+            .unwrap_or(self.share_port);
+        let host = if ip.is_ipv6() {
+            format!("[{ip}]")
+        } else {
+            ip.to_string()
+        };
+        let url = format!(
+            "{}://{host}:{port}/{}/",
+            if self.use_tls { "https" } else { "http" },
+            share.token
+        );
         let lines = Arc::new(Mutex::new(Vec::new()));
         let l2 = lines.clone();
-        let log: Log = Arc::new(move |s: &str| l2.lock().unwrap_or_else(|e| e.into_inner()).push(s.to_string()));
+        let log: Log = Arc::new(move |s: &str| {
+            l2.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(s.to_string())
+        });
         let stop = Arc::new(AtomicBool::new(false));
         let share = Arc::new(Mutex::new(share));
         let done = Arc::new(Mutex::new(None));
-        let server = Server { share: share.clone(), tls: tls_cfg, log, stop: stop.clone() };
+        let server = Server {
+            share: share.clone(),
+            tls: tls_cfg,
+            log,
+            stop: stop.clone(),
+        };
         let d2 = done.clone();
         std::thread::spawn(move || {
             let reason = server.run(listener).unwrap_or_else(|e| e.to_string());
             *d2.lock().unwrap_or_else(|e| e.into_inner()) = Some(reason);
         });
-        *run = Some(Running { share, stop, svg: qr_svg(&url), url, fingerprint, log: lines, done });
+        *run = Some(Running {
+            share,
+            stop,
+            svg: qr_svg(&url),
+            url,
+            fingerprint,
+            log: lines,
+            done,
+        });
         Ok(())
     }
 
     fn stop(&self) {
-        if let Some(r) = self.running.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if let Some(r) = self
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
             r.stop.store(true, Ordering::SeqCst);
         }
     }
@@ -262,15 +363,28 @@ impl App {
             return (400, "text/plain", b"bad host".to_vec()); // DNS rebinding
         }
         let json = |code: u16, s: String| (code, "application/json", s.into_bytes());
-        let err = |(code, msg): (u16, String)| json(code, format!("{{\"ok\":false,\"error\":{}}}", json_str(&msg)));
+        let err = |(code, msg): (u16, String)| {
+            json(
+                code,
+                format!("{{\"ok\":false,\"error\":{}}}", json_str(&msg)),
+            )
+        };
         if req.method != "GET" && req.header("x-charon") != Some("1") {
             return err((403, "missing X-Charon header".into())); // a page on another site cannot set it
         }
         match (req.method.as_str(), req.path.as_str()) {
             ("GET", "/") => (200, "text/html; charset=utf-8", PAGE.as_bytes().to_vec()),
-            ("GET", "/s/app.js") => (200, "text/javascript; charset=utf-8", PAGE_JS.as_bytes().to_vec()),
+            ("GET", "/s/app.js") => (
+                200,
+                "text/javascript; charset=utf-8",
+                PAGE_JS.as_bytes().to_vec(),
+            ),
             ("GET", "/s/style.css") => (200, "text/css; charset=utf-8", CSS.as_bytes().to_vec()),
-            ("GET", "/s/theme.js") => (200, "text/javascript; charset=utf-8", THEME_JS.as_bytes().to_vec()),
+            ("GET", "/s/theme.js") => (
+                200,
+                "text/javascript; charset=utf-8",
+                THEME_JS.as_bytes().to_vec(),
+            ),
             ("GET", "/api/status") => json(200, self.status_json()),
             ("PUT", "/api/stage") => match self.stage(req, body) {
                 Ok(name) => json(200, format!("{{\"ok\":true,\"name\":{}}}", json_str(&name))),
@@ -330,7 +444,10 @@ fn handle(app: &App, stream: TcpStream) -> io::Result<()> {
 /// Serve the window on 127.0.0.1 until the process is stopped.
 pub fn serve(app: Arc<App>, port: u16) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-    println!("Charon on http://127.0.0.1:{}/", listener.local_addr()?.port());
+    println!(
+        "Charon on http://127.0.0.1:{}/",
+        listener.local_addr()?.port()
+    );
     for stream in listener.incoming().flatten() {
         let app = app.clone();
         std::thread::spawn(move || {

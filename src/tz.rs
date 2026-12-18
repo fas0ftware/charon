@@ -30,7 +30,12 @@ pub struct When {
 
 impl Zone {
     pub fn utc() -> Zone {
-        Zone { times: vec![], kinds: vec![], first: (0, "UTC".into()), rule: None }
+        Zone {
+            times: vec![],
+            kinds: vec![],
+            first: (0, "UTC".into()),
+            rule: None,
+        }
     }
 
     /// The zone this computer is in.
@@ -43,7 +48,10 @@ impl Zone {
                 } else if v.contains("..") {
                     return Zone::utc();
                 } else if let Some(rule) = parse_rule(v) {
-                    return Zone { rule: Some(rule), ..Zone::utc() };
+                    return Zone {
+                        rule: Some(rule),
+                        ..Zone::utc()
+                    };
                 } else {
                     format!("/usr/share/zoneinfo/{v}")
                 }
@@ -87,11 +95,17 @@ impl Zone {
 
 impl Rule {
     pub fn at(&self, t: i64) -> (i32, &str) {
-        let Some((dst, start, end)) = &self.dst else { return (self.std.0, &self.std.1) };
+        let Some((dst, start, end)) = &self.dst else {
+            return (self.std.0, &self.std.1);
+        };
         let year = civil_from_days((t + self.std.0 as i64).div_euclid(86400)).0;
         let on = start.utc(year, self.std.0);
         let off = end.utc(year, dst.0);
-        let in_dst = if on < off { on <= t && t < off } else { !(off <= t && t < on) };
+        let in_dst = if on < off {
+            on <= t && t < off
+        } else {
+            !(off <= t && t < on)
+        };
         if in_dst {
             (dst.0, &dst.1)
         } else {
@@ -125,7 +139,9 @@ fn parse_tzif(d: &[u8]) -> Option<Zone> {
         }
         Some(c) // isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt
     };
-    let block = |c: [usize; 6], tsize: usize| c[3] * tsize + c[3] + c[4] * 6 + c[5] + c[2] * (tsize + 4) + c[1] + c[0];
+    let block = |c: [usize; 6], tsize: usize| {
+        c[3] * tsize + c[3] + c[4] * 6 + c[5] + c[2] * (tsize + 4) + c[1] + c[0]
+    };
     let c1 = counts(d)?;
     let (mut body, mut c, mut tsize) = (44, c1, 4);
     if d[4] >= b'2' {
@@ -142,7 +158,11 @@ fn parse_tzif(d: &[u8]) -> Option<Zone> {
     let mut times = Vec::with_capacity(timecnt);
     for i in 0..timecnt {
         let b = &d[body + i * tsize..body + (i + 1) * tsize];
-        times.push(if tsize == 8 { i64::from_be_bytes(b.try_into().ok()?) } else { i32::from_be_bytes(b.try_into().ok()?) as i64 });
+        times.push(if tsize == 8 {
+            i64::from_be_bytes(b.try_into().ok()?)
+        } else {
+            i32::from_be_bytes(b.try_into().ok()?) as i64
+        });
     }
     let idx_at = body + timecnt * tsize;
     let types_at = idx_at + timecnt;
@@ -162,20 +182,35 @@ fn parse_tzif(d: &[u8]) -> Option<Zone> {
         kinds.push(types.get(d[idx_at + i] as usize)?.clone());
     }
     // Before the first transition: the first standard-time type (RFC 8536, 3.2).
-    let first = (0..typecnt).find(|&i| d[types_at + 6 * i + 4] == 0).map(|i| types[i].clone()).unwrap_or(types[0].clone());
+    let first = (0..typecnt)
+        .find(|&i| d[types_at + 6 * i + 4] == 0)
+        .map(|i| types[i].clone())
+        .unwrap_or(types[0].clone());
     let rule = if tsize == 8 {
         let footer = &d[body + block(c, 8)..];
         let text = String::from_utf8_lossy(footer);
-        text.trim_start_matches('\n').split('\n').next().and_then(parse_rule)
+        text.trim_start_matches('\n')
+            .split('\n')
+            .next()
+            .and_then(parse_rule)
     } else {
         None
     };
-    Some(Zone { times, kinds, first, rule })
+    Some(Zone {
+        times,
+        kinds,
+        first,
+        rule,
+    })
 }
 
 /// Abbreviations go into a log line: printable ASCII only, short.
 fn clean(s: &str) -> String {
-    let s: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '+' || *c == '-').take(8).collect();
+    let s: String = s
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '+' || *c == '-')
+        .take(8)
+        .collect();
     if s.is_empty() {
         "?".into()
     } else {
@@ -185,14 +220,24 @@ fn clean(s: &str) -> String {
 
 /// A POSIX TZ string: `<+03>-3`, `UTC0`, `CET-1CEST,M3.5.0,M10.5.0/3`. Only M rules.
 pub fn parse_rule(s: &str) -> Option<Rule> {
-    let mut p = Parser { s: s.as_bytes(), i: 0 };
+    let mut p = Parser {
+        s: s.as_bytes(),
+        i: 0,
+    };
     let std_name = p.name()?;
     let std_off = -p.offset()?;
     if p.done() {
-        return Some(Rule { std: (std_off, std_name), dst: None });
+        return Some(Rule {
+            std: (std_off, std_name),
+            dst: None,
+        });
     }
     let dst_name = p.name()?;
-    let dst_off = if p.peek() == Some(b',') { std_off + 3600 } else { -p.offset()? };
+    let dst_off = if p.peek() == Some(b',') {
+        std_off + 3600
+    } else {
+        -p.offset()?
+    };
     p.eat(b',')?;
     let start = p.when()?;
     p.eat(b',')?;
@@ -200,7 +245,10 @@ pub fn parse_rule(s: &str) -> Option<Rule> {
     if !p.done() {
         return None;
     }
-    Some(Rule { std: (std_off, std_name), dst: Some(((dst_off, dst_name), start, end)) })
+    Some(Rule {
+        std: (std_off, std_name),
+        dst: Some(((dst_off, dst_name), start, end)),
+    })
 }
 
 struct Parser<'a> {
@@ -243,7 +291,10 @@ impl Parser<'_> {
         if self.i == start || self.i - start > 3 {
             return None;
         }
-        std::str::from_utf8(&self.s[start..self.i]).ok()?.parse().ok()
+        std::str::from_utf8(&self.s[start..self.i])
+            .ok()?
+            .parse()
+            .ok()
     }
     /// [+-]hh[:mm[:ss]] in seconds.
     fn offset(&mut self) -> Option<i32> {
@@ -269,8 +320,17 @@ impl Parser<'_> {
         let week = self.num()? as u32;
         self.eat(b'.')?;
         let day = self.num()? as u32;
-        let secs = if self.eat(b'/').is_some() { self.offset()? as i64 } else { 7200 };
-        ((1..=12).contains(&month) && (1..=5).contains(&week) && day <= 6).then_some(When { month, week, day, secs })
+        let secs = if self.eat(b'/').is_some() {
+            self.offset()? as i64
+        } else {
+            7200
+        };
+        ((1..=12).contains(&month) && (1..=5).contains(&week) && day <= 6).then_some(When {
+            month,
+            week,
+            day,
+            secs,
+        })
     }
 }
 
@@ -307,7 +367,15 @@ pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let mp = (5 * doy + 2) / 153;
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { yoe + era * 400 + 1 } else { yoe + era * 400 }, m, d)
+    (
+        if m <= 2 {
+            yoe + era * 400 + 1
+        } else {
+            yoe + era * 400
+        },
+        m,
+        d,
+    )
 }
 
 #[cfg(test)]
@@ -355,7 +423,15 @@ mod tests {
 
     #[test]
     fn bad_rules_are_refused() {
-        for bad in ["", "X0", "CET-1CEST,J60,M10.5.0", "CET-1CEST,M13.1.0,M10.5.0", "CET-1CEST,M3.5.0", "<+03-3", "CET-1000"] {
+        for bad in [
+            "",
+            "X0",
+            "CET-1CEST,J60,M10.5.0",
+            "CET-1CEST,M13.1.0,M10.5.0",
+            "CET-1CEST,M3.5.0",
+            "<+03-3",
+            "CET-1000",
+        ] {
             assert!(parse_rule(bad).is_none(), "{bad}");
         }
     }
