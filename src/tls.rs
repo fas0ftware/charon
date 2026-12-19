@@ -73,9 +73,11 @@ pub fn identity(dir: &Path, ips: &[IpAddr]) -> io::Result<Identity> {
             }
         }
     }
-    // The new certificate names every address seen so far (a laptop moves between networks).
+    // The new certificate names every address seen so far (a laptop moves between networks),
+    // plus loopback, so a local run on 127.0.0.1 never replaces the certificate phones trust.
     let mut all = stored;
     all.extend(want);
+    all.extend(["127.0.0.1".to_string(), "::1".to_string()]);
     all.sort();
     all.dedup();
     all.retain(|a| a.parse::<IpAddr>().is_ok());
@@ -134,6 +136,13 @@ mod tests {
             !identity(d.path(), &[a]).unwrap().created,
             "both addresses are remembered"
         );
+        for local in ["127.0.0.1", "::1"] {
+            let local: IpAddr = local.parse().unwrap();
+            assert!(
+                !identity(d.path(), &[local]).unwrap().created,
+                "a local run keeps the certificate"
+            );
+        }
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
             fs::metadata(d.path().join("key.pem"))
