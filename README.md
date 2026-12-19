@@ -1,6 +1,6 @@
 # Charon
 
-![Version](https://img.shields.io/badge/version-0.6.0-blue)
+![Version](https://img.shields.io/badge/version-0.6.1-blue)
 ![Rust](https://img.shields.io/badge/rust-1.75%2B-orange)
 ![TLS](https://img.shields.io/badge/TLS-rustls%200.23-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -149,6 +149,7 @@ body, and 30 wrong links. CI also shares a file over TLS with `curl` and runs
 
 ## Changelog
 
+- **0.6.1** – The certificate always names 127.0.0.1 and ::1, so a run on this machine alone no longer replaces the certificate your phone already trusts.
 - **0.6.0** – Folders of 4 GB or more: past the classic limits (4 GB, 65 535 entries) the folder's `.zip` is written as ZIP64, still streamed and with its exact size known up front. Smaller folders give the same bytes as before. Checked with a 4.8 GB folder whose last file starts past 4 GB: `unzip -t` and Python's `zipfile` read it without errors. Up to 250 000 entries.
 - **0.5.0** – The log shows local time (`22:52:10 +03`, summer time included). Charon reads the system's zone file (`$TZ` or `/etc/localtime`) itself: no time-zone crate, no libc call; if the file cannot be read it stays UTC.
 - **0.4.0** – `charon send FOLDER`: a folder goes as one `.zip`, built while it downloads. Nothing is written to disk; entries are stored, not compressed, so the exact size is known up front and the browser shows real progress. Names stay UTF-8 (Turkish letters intact), symlinks are never followed (left out and counted), a file that shrinks mid-download fails the download instead of giving a broken archive. Limit: under 4 GB and 65 535 entries.
